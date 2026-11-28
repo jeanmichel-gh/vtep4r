@@ -181,9 +181,8 @@ a socket filter in pure Ruby, is in the notes.
 ### The fault catalog
 
 `inner_vlan_tag` joins `VXLAN::Fault`: a valid packet whose inner frame
-has an 802.1Q tag. It is marked `vtep`. It expects `drop` (RFC 7348
-section 6.1). The matrix records the kernel's answer. It is not
-assumed.
+has an 802.1Q tag. It expects `drop` (RFC 7348 section 6.1). The
+matrix records the kernel's answer. It is not assumed.
 
 ## The labs
 
@@ -307,6 +306,31 @@ Neither lab needs code beyond steps 1 and 2 below, but `vlan-down`.
 2. routescope: lab 1 and lab 2, with their scenarios but `vlan-down`.
 3. routescope: a scenario step for a device that is not a link, in a
    spec of its own. Then `vlan-down`.
+
+## As built
+
+Step 1, 2026-11-28 (#19):
+
+- `inner_vlan` is a finding of `Validation`, where every receive-side
+  rule lives, not a check in the Forwarder. So `from_tunnel` drops the
+  frame before it learns from it, the existing counters and `drop`
+  events cover it, and the `lenient` policy delivers it as it delivers
+  everything.
+- `inner_vlan_tag` is not marked `vtep`: with no `inner_vlan: keep`,
+  what is right does not depend on a VTEP's configuration.
+- The kernel's VXLAN delivers it (`docs/fault-matrix.md`). Section 6.1
+  is a SHOULD, so the kernel may.
+- The parent rule is `Vtep::Stack`, which reads `lower_*` entries to
+  any depth. vtep4rd refuses a file before opening a port; `Switch`
+  refuses `vni.add` and `config.reload`.
+- vtep4rd on VLAN devices, against a kernel VXLAN device per VNI, is
+  `test/lab/vlan_test.rb`: both VLANs ping across, the host's one MAC
+  is in both VNIs on its own ports, a VLAN with no device is never
+  bridged, and the file with `q0` and `q0.100` is refused against the
+  kernel's own `/sys`. 3 runs of 3 passed. The kernel side is a VXLAN
+  device per VNI; the vlan-aware bridge was not needed.
+- `two_vteps_test.rb` sends a tagged frame through two vtep4rd: the
+  far one drops it as `inner_vlan` and learns nothing from it.
 
 ## Later
 

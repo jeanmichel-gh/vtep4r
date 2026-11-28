@@ -65,6 +65,15 @@ module FaultMatrix
     expect == :drop ? !delivered?(outcome) : delivered?(outcome)
   end
 
+  # Why the kernel differs from the RFC, by case, as far as it is known.
+  RESERVED = 'it drops packets whose reserved bits are set, where the RFC says to ignore them. ' \
+             'Why is not known here.'
+  DIFFERS = {
+    'r_bit_set' => RESERVED, 'r_bits_all' => RESERVED, 'reserved1_set' => RESERVED, 'reserved2_set' => RESERVED,
+    'inner_vlan_tag' => 'it delivers a frame with an inner VLAN tag, which section 6.1 says "SHOULD be ' \
+                        'discarded unless configured otherwise". It is a SHOULD, so the kernel may.'
+  }.freeze
+
   def render(rows, kernel:, version:, date:)
     lines = []
     lines << '# The fault matrix'
@@ -102,13 +111,16 @@ module FaultMatrix
     lines << 'transmission and ignored on receipt". For the three cut packets the RFC'
     lines << 'says nothing; a drop is our reading (`VXLAN::Fault`).'
     lines << ''
-    differ = rows.reject { |r| agrees?(r[:expect], r[:kernel]) }.map { |r| "`#{r[:name]}`" }
-    lines << if differ.empty?
-               'The kernel does what the RFC expects in every case.'
-             else
-               "The kernel differs from the RFC on #{differ.join(', ')}: it drops packets whose reserved bits " \
-                 'are set, where the RFC says to ignore them. Why is not known here.'
-             end
+    differ = rows.reject { |r| agrees?(r[:expect], r[:kernel]) }.map { |r| r[:name].to_s }
+    if differ.empty?
+      lines << 'The kernel does what the RFC expects in every case.'
+    else
+      differ.group_by { |n| DIFFERS.fetch(n, 'why is not known here.') }.each do |why, names|
+        lines << "The kernel differs from the RFC on #{names.map { |n| "`#{n}`" }.join(', ')}: #{why}"
+        lines << ''
+      end
+      lines.pop
+    end
     lines.join("\n") + "\n"
   end
 end

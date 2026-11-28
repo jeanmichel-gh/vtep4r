@@ -112,6 +112,20 @@ class Two_vteps_Test < Test::Unit::TestCase
     assert_equal({ reserved_set: 1 }, findings)
   end
 
+  # A tagged frame from h1 crosses l1, whose port has no VLAN device to
+  # take the tag, and reaches l2 with the tag inside. l2 drops it, as
+  # RFC 7348 section 6.1 says, and learns nothing from it. An untagged
+  # frame after it still crosses.
+  def test_a_tagged_inner_frame_is_dropped_by_the_far_vtep
+    @h1.send(['ffffffffffff' + H1 + '81000064' + '88b5' + '00' * 42].pack('H*'))
+    plain = frame('ffffffffffff', H2.sub('02', '06'))
+    @h1.send(plain)
+    assert_equal plain, recv_frame(@h2, plain)
+    drops = @l2.on_worker { |sw| sw.drops.dup }
+    assert_equal({ inner_vlan: 1 }, drops)
+    refute macs(@l2).any? { |m, _, _| m == '02:00:00:00:01:01' }
+  end
+
   def test_learned_macs_age_out
     @h1.send(frame('ffffffffffff', H1))
     recv_frame(@h2, frame('ffffffffffff', H1))
