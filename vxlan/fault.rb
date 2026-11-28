@@ -55,7 +55,9 @@ module VXLAN
       [:no_inner_frame,  'a header and nothing after it (the RFC says nothing of a cut packet)', :drop, '7348 5',
        ->(vni, _inner) { Packet.new(Header.new(vni), String.new) }],
       [:inner_too_short, 'an inner frame of 13 octets, one short of an Ethernet header', :drop, '7348 5',
-       ->(vni, inner) { Packet.new(Header.new(vni), inner.byteslice(0, 13)) }]
+       ->(vni, inner) { Packet.new(Header.new(vni), inner.byteslice(0, 13)) }],
+      [:inner_vlan_tag,  'an inner frame with an 802.1Q tag, VID 100, after its two addresses', :drop, '7348 6.1',
+       ->(vni, inner) { Packet.new(Header.new(vni), inner.byteslice(0, 12) + [0x8100, 100].pack('nn') + inner.byteslice(12..)) }]
     ].freeze
 
     module_function

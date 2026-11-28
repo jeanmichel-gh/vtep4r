@@ -28,7 +28,7 @@ class Fault_Test < Test::Unit::TestCase
 
   def test_the_names
     assert_equal %i[no_i_flag r_bit_set r_bits_all reserved1_set reserved2_set unknown_vni
-                    short_header no_inner_frame inner_too_short], Fault.names
+                    short_header no_inner_frame inner_too_short inner_vlan_tag], Fault.names
   end
 
   def test_every_entry_says_what_the_rfc_expects
@@ -51,6 +51,17 @@ class Fault_Test < Test::Unit::TestCase
     assert_equal 4, pk.(:short_header).encode.bytesize
     assert_equal 8, pk.(:no_inner_frame).encode.bytesize
     assert_equal 8 + 13, pk.(:inner_too_short).encode.bytesize
+    assert_equal '8100', pk.(:inner_vlan_tag).inner.byteslice(12, 2).unpack1('H*')
+  end
+
+  # The tag goes after the two addresses, so the source MAC a test
+  # judges delivery by is the one it gave.
+  def test_inner_vlan_tag_keeps_the_given_frame_around_its_tag
+    inner = ['ffffffffffff' '020000000a0b' '88b5' + '00' * 46].pack('H*')
+    got = Fault.build(:inner_vlan_tag, vni: 100, inner: inner).inner
+    assert_equal inner.byteslice(0, 12), got.byteslice(0, 12)
+    assert_equal '81000064', got.byteslice(12, 4).unpack1('H*')
+    assert_equal inner.byteslice(12..), got.byteslice(16..)
   end
 
   def test_unknown_vni_never_lands_on_the_receivers

@@ -1,6 +1,6 @@
 # VLANs and QinQ over VXLAN
 
-Status: draft, 2026-11-28, waiting for the owner's approval. No code.
+Status: approved by the owner, 2026-11-28. Step 1 is built in this pull request.
 
 This answers the open question in `docs/design/vtep4r.md`: "VLAN tags.
 802.1Q on a port, mapping a VLAN to a VNI." The kernel's VLAN devices

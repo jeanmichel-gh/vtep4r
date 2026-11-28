@@ -33,7 +33,7 @@ module VXLAN
   # An unknown VNI is not here. Whether a VNI is valid depends on the
   # VNIs a VTEP serves (RFC 7348 section 4.1), so the VTEP decides it.
   module Validation
-    # name     :short, :no_i_flag or :reserved_set
+    # name     :short, :no_i_flag, :reserved_set or :inner_vlan
     # action   :drop, or :ignore for a fault the RFC has the receiver
     #          ignore
     # reason   plain words, with the RFC section
@@ -51,6 +51,10 @@ module VXLAN
 
     # The inner Ethernet header: two addresses and an EtherType.
     ETHERNET_HEADER = 14
+
+    # The TPIDs of a VLAN tag, read where the EtherType would be: 802.1Q
+    # and 802.1ad (docs/design/vlan-vni.md).
+    VLAN_TPIDS = [0x8100, 0x88a8].freeze
 
     module_function
 
@@ -75,6 +79,13 @@ module VXLAN
         out << short("an inner frame of #{packet.inner.bytesize} octets, fewer than an Ethernet header's " \
                      "#{ETHERNET_HEADER}")
       end
+      tpid = inner_tpid(packet.inner)
+      if tpid
+        out << Finding.new(:inner_vlan, :drop,
+                           format('an inner VLAN tag, TPID 0x%04x: "Decapsulated VXLAN frames with the inner ' \
+                                  'VLAN tag SHOULD be discarded unless configured otherwise" (RFC 7348 ' \
+                                  'section 6.1)', tpid))
+      end
       out
     end
 
@@ -96,6 +107,16 @@ module VXLAN
       Finding.new(:short, :drop, "#{what}: section 5 of RFC 7348 has a header and an inner MAC frame")
     end
     private_class_method :short
+
+    # The TPID after the inner frame's two addresses, when it is a VLAN
+    # tag's; else nil.
+    def inner_tpid(inner)
+      return nil if inner.bytesize < ETHERNET_HEADER
+
+      t = inner.byteslice(12, 2).unpack1('n')
+      t if VLAN_TPIDS.include?(t)
+    end
+    private_class_method :inner_tpid
   end
 
   # Raised by the :strict receive policy. finding is the first finding,

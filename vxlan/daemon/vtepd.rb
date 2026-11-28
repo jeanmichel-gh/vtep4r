@@ -59,10 +59,14 @@ module VXLAN
       # Vtep::Transport, which resolves each remote PE every
       # +resolve_every+ seconds and when a PE is first needed. Without
       # them, a frame for a PE is a drop, no_mpls_edge.
+      #
+      # +lower+ says which device is below which (Vtep::Stack), so a
+      # parent and its VLAN devices are never both ports, at start or on
+      # vni.add and reload.
       def initialize(config, ports:, tunnel:, clock: nil, logger: nil, age_every: 1.0, events: nil,
-                     core: nil, transport: nil, resolve_every: 1.0)
+                     core: nil, transport: nil, resolve_every: 1.0, lower: Vtep::Stack::NONE)
         @config = config
-        @switch = Vtep::Switch.new(**config.switch_args)
+        @switch = Vtep::Switch.new(**config.switch_args, lower: lower)
         @ports = ports
         @tunnel = tunnel
         @core = core

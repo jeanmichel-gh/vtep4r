@@ -44,6 +44,38 @@ class Switch_Test < Test::Unit::TestCase
                vnis: [{ vni: 100, ports: ports, mode: mode, flood: flood, ageing: 300 }])
   end
 
+  # The owner's rule: a parent and its VLAN devices are not both ports
+  # (docs/design/vlan-vni.md). +lower+ says what is below a device.
+  STACKED = { 'eth2.100' => %w[eth2], 'eth2.200' => %w[eth2], 'eth2.1000' => %w[eth2],
+              'eth2.1000.10' => %w[eth2.1000] }.freeze
+  LOWER = ->(name) { STACKED.fetch(name, []) }
+
+  def vlan_switch(vnis)
+    Switch.new(local: '10.255.0.11', vnis: vnis, lower: LOWER)
+  end
+
+  def test_a_parent_and_its_vlan_device_are_refused_in_one_vni
+    e = assert_raise(ArgumentError) { vlan_switch([{ vni: 100, ports: %w[eth2 eth2.100] }]) }
+    assert_match(/port eth2 is below eth2\.100/, e.message)
+  end
+
+  def test_a_parent_and_its_vlan_device_are_refused_across_vnis
+    e = assert_raise(ArgumentError) { vlan_switch([{ vni: 100, ports: %w[eth2] }, { vni: 200, ports: %w[eth2.1000.10] }]) }
+    assert_match(/port eth2 is below eth2\.1000\.10/, e.message)
+  end
+
+  def test_a_vni_added_on_the_parent_of_a_port_is_refused_and_nothing_changes
+    sw = vlan_switch([{ vni: 100, ports: %w[eth2.100] }])
+    assert_raise(ArgumentError) { sw.add_vni(vni: 200, ports: %w[eth2]) }
+    assert_nil sw.bridge(200)
+    assert_equal :unknown_port, sw.from_port('eth2', frame(BCAST, H1), 0).last.reason
+  end
+
+  def test_sibling_vlan_devices_are_ports_of_their_own
+    sw = vlan_switch([{ vni: 100, ports: %w[eth2.100] }, { vni: 200, ports: %w[eth2.200] }])
+    assert_equal [100, 200], sw.bridges.map(&:vni)
+  end
+
   def kinds(actions)
     actions.map { |a| [a.class.name.split('::').last.to_sym, a.respond_to?(:port) ? a.port : a.respond_to?(:vtep) ? a.vtep : a.reason] }
   end

@@ -24,5 +24,6 @@
 require 'vxlan/vtep/actions'
 require 'vxlan/vtep/mac_table'
 require 'vxlan/vtep/bridge_domain'
+require 'vxlan/vtep/stack'
 require 'vxlan/vtep/forwarder'
 require 'vxlan/vtep/switch'

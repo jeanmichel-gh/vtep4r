@@ -21,6 +21,7 @@
 #++
 
 require 'vxlan/vtep/forwarder'
+require 'vxlan/vtep/stack'
 
 module VXLAN
   module Vtep
@@ -34,7 +35,9 @@ module VXLAN
     class Switch
       attr_reader :local, :mtu, :policy, :events, :drops, :findings
 
-      def initialize(local:, vnis:, mtu: 1500, policy: :rfc)
+      # +lower+ says which device is below which (Stack), so a parent and
+      # its VLAN devices are never both ports.
+      def initialize(local:, vnis:, mtu: 1500, policy: :rfc, lower: Stack::NONE)
         raise ArgumentError, "receive policy #{policy.inspect}" unless Validation::POLICIES.include?(policy)
 
         @local = local.to_s
@@ -43,6 +46,7 @@ module VXLAN
         @bridges = {}
         @by_port = {}
         @by_label = {}
+        @lower = lower
         vnis.each { |v| add_bridge(BridgeDomain.new(**v)) }
         @events = []
         @drops = Hash.new(0)
@@ -120,6 +124,9 @@ module VXLAN
         (bd.labels || {}).each_value do |l|
           raise ArgumentError, "vni #{bd.vni}: label #{l} is vni #{@by_label[l][0].vni}'s" if @by_label.key?(l)
         end
+
+        under, above = Stack.conflict(@by_port.keys + bd.ports, @lower)
+        raise ArgumentError, Stack.refusal(under, above) if under
 
         bd.ports.each do |p|
           raise ArgumentError, "port #{p} in vni #{@by_port[p].vni} and #{bd.vni}" if @by_port.key?(p)
