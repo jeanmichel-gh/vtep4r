@@ -215,6 +215,62 @@ second for 3 s, it read 30,000 of 30,000. Flat out, it kept up with 40
 to 53 thousand a second, a third of a plain read. The frames no longer
 reach the port's own IP stack, which a leaf port does not use.
 
+**A second tag is taken out too, and a plain port loses its tag.**
+datalink-socket wrote three double-tagged frames on `gA0`: 802.1Q 100
+then 802.1Q 50, 802.1Q 100 then 802.1ad 50, and 802.1Q 100 then 802.1Q
+60 with PCP 5. A socket on `gB0.100` read all three as 56 bytes with
+no tag at all, `88b5` at byte 12. tcpdump on `gB0.100` shows the inner
+tag (`vlan 50`, `802.1Q-QinQ ... vlan 50`, `vlan 60, p 5`), from the
+metadata. The VLAN device counted the three in `rx dropped`, after its
+socket had read them:
+
+```
+gB0: rx 3 dropped 0
+gB0.100: rx 3 dropped 3
+```
+
+With a child `gB0.100.50`, the 802.1Q 50 frame went to the child as
+well, and the other two were still read on `gB0.100` and dropped. On a
+plain port, `gB0` with no VLAN device, a frame with one tag reads as
+an untagged frame:
+
+```
+gB0 read 60 bytes, otherhost, bytes 12..21: 88b5 7171 7171 7171 7171
+```
+
+So today vtep4rd cannot tell these frames from untagged ones. On a VLAN
+port, C-VLAN 50 under VLAN 100 is bridged into VLAN 100's VNI with its
+tag lost. On a plain port, every VLAN is bridged into the port's VNI,
+all of them merged. The kernel's own `rx dropped` does not stop the
+socket, which reads before it.
+
+**A socket filter tells them apart, in pure Ruby.** A classic BPF
+program can load whether the metadata holds a tag
+(`SKF_AD_VLAN_TAG_PRESENT`, at `SKF_AD_OFF + 48` in
+`linux/filter.h`). `Socket#setsockopt(SOL_SOCKET, SO_ATTACH_FILTER)`
+attaches it, and `struct sock_fprog`'s pointer comes from
+`[n, insns].pack('S x6 p')`, with no C. This one returns a frame with a
+tag left cut to 13 bytes, which no real frame is, keeping both MACs:
+
+```
+ld  [SKF_AD_OFF + 48]     ; a tag in the metadata?
+jeq #0, keep, mark
+keep: ret #65535
+mark: ret #13
+```
+
+```
+3.3.8 gB0.100: 60 bytes, src 02aaaaaaaa01
+3.3.8 gB0.100: 13 bytes, src 02aaaaaaaa01 (had a tag left)
+3.3.8 gB0.100: 13 bytes, src 02aaaaaaaa01 (had a tag left)
+3.3.8 gB0: 13 bytes, src 02aaaaaaaa01 (had a tag left)
+```
+
+The first three are one single-tagged and two double-tagged frames on
+`gB0.100`; the last is one of three tagged frames on the plain `gB0`,
+all marked. The same filter, in two sockets, split them the same way
+on Ruby 4.0.10.
+
 **A VLAN device names its parent in sysfs.** `/sys/class/net/d0.100/`
 has `lower_d0`, and `/sys/class/net/d0/` has `upper_d0.100`.
 
@@ -267,7 +323,7 @@ it: `eth2.1000` (`type vlan proto 802.1ad id 1000`), then `eth2.1000.10`
 
 ### What vtep4rd adds
 
-Four things.
+Five things.
 
 1. **A parent and its VLAN devices are not both ports.** The owner's
    rule (2026-11-28): a VLAN is `eth2.VID`, untagged traffic is plain
@@ -298,6 +354,15 @@ Four things.
    trace. It becomes a `drop` with the errno in its data, counted in
    `show.counters`. The background generator's accounting needs it. It
    is a fix, with a test that fails first.
+
+5. **A frame with a tag left is a drop**, `port_vlan`. Every port's
+   socket has the filter above. A frame that comes back as 13 bytes is
+   counted and is a `drop` event with its source MAC, and is never
+   bridged. On a VLAN port that is a second tag; on a plain port, any
+   tag. The dummy of a kept port has its tags in the frame and nothing
+   in the metadata, so the filter passes all of it. This changes what
+   a plain port does with a tagged frame: today it is bridged with its
+   tag lost. No lab sends one today (`vxlan-ruby`'s hosts are untagged).
 
 `too_big` is unchanged. A VLAN device's frames are already untagged. A
 kept inner tag counts in the inner frame's length, as it should.
@@ -359,7 +424,8 @@ What each case expects at the leaf:
 | VID 4095 | the same. 4095 is reserved in 802.1Q, from memory |
 | VID 0, priority tagged | to be measured: 802.1Q treats it as untagged, from memory, and the kernel's answer is not known |
 | an S-tag on a port with only 802.1Q devices | dropped, as a VID with no device |
-| two tags on an 802.1Q device | the outer tag maps the VLAN; the inner tag reaches vtep4rd in the frame, and vtep4rd tunnels it. To be measured, and then decided |
+| two tags on an 802.1Q device | the outer tag maps the VLAN; the kernel takes the inner one out too (measured), and vtep4rd drops the frame as `port_vlan` |
+| a tagged frame on a plain port | `port_vlan`, the same |
 
 ### Background traffic on the trunk
 
@@ -597,7 +663,8 @@ Its scenarios:
   learns those MACs (`evpn_mac` with `present: false`). VLANs 100, 200
   and 300 still ping. l1's `eth2` counts the drops; reading that needs
   a routescope condition on an interface's counters, which does not
-  exist yet.
+  exist yet. Then 100 frames on VLAN 200 with a second tag, 802.1Q 50:
+  l1-vtep counts 100 `port_vlan` drops, and h3 reads none of them.
 - `background`: `h1-inj` starts the generator on `eth1`, VIDs 1 to
   4094, 1,000 frames a second, 5 MACs a VID. For 60 s, the three VLANs
   still ping, and l1's tables hold h1's MAC and 5 more in each of VNIs
@@ -684,7 +751,8 @@ tunnel. It needs the last step, kept tags.
 
 ## Tests
 
-- **Unit**, no root: the Forwarder's `inner_vlan` drop and `keep`; the
+- **Unit**, no root: the Forwarder's `inner_vlan` drop and `keep`;
+  `port_vlan` on a marked frame; the filter's bytes and `sock_fprog`; the
   port check on a fake `/sys`, refusing a parent with its child and a
   QinQ device with its C-VLAN device; `inner_vlan_tag` in the catalog.
   vtep4rd's `ip` and `tc` commands for a kept port, on a fake runner,
@@ -719,8 +787,10 @@ tunnel. It needs the last step, kept tags.
    measured, to set the cap. vtep4r-sim: `/api/background` with its cap,
    and `/api/count`. routescope: the `frames` condition. Then lab 1's
    `background` and `jumbo`.
-5. datalink-socket: the DEI bit and 0x88a8 in `Frame`. A fix, on its
-   own.
+5. datalink-socket: the DEI bit and 0x88a8 in `Frame`, a fix; and
+   `tag_left: :mark` on the Linux backend, the filter above, with a
+   `CapturedFrame#tag_left?`. vtep4r: `port_vlan` on every port. Lab 1's
+   `unknown-vlans` gains a double-tagged case.
 6. vtep4r: the tc redirect for kept ports and `inner_vlan: keep`, with
    the lab tier run in network namespaces. Then lab 3.
 
@@ -751,6 +821,10 @@ tunnel. It needs the last step, kept tags.
    (the owner, 2026-11-28).
 4. **`inner_vlan` over MPLS.** Should `from_core` drop a tagged inner
    frame too? RFC 7432 is to be read on it first.
-5. **Two tags on an 802.1Q device.** The inner tag reaches vtep4rd in
-   the frame, to be measured. Should vtep4rd drop a frame that still
-   has a tag after the kernel took one?
+5. **A frame with a tag left.** Measured: the kernel takes a second tag
+   out too, and a plain port's tag, so vtep4rd reads such a frame as
+   untagged and bridges it, tag lost. This draft drops it as `port_vlan`
+   on every port, through a socket filter in pure Ruby. Is the drop on
+   plain ports right, or should a plain port bridge any tag, as a
+   VLAN bundle? The bundle is `inner_vlan: keep`'s job, with the tags
+   kept.
