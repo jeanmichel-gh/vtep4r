@@ -244,7 +244,8 @@ On the way out:
   dropped, `too_big`. The outer IPv4, UDP and VXLAN headers take 36
   octets of the underlay's MTU; the outer Ethernet header is not in
   it. So with an MTU of 1500, an inner frame of 1464 octets fits and
-  one of 1465 does not.
+  one of 1465 does not. A send the kernel refuses with `EMSGSIZE` is
+  `too_big` too, and any other refused send is `send_failed`.
 
 ### Its API
 

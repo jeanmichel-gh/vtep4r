@@ -65,11 +65,23 @@ tunnel whose EtherType is 0x8100 or 0x88a8 is the finding
 `inner_vlan`, a drop under the `rfc` and `strict` policies, counted in
 `show.counters` and published as a `drop` event. Its source is not
 learned. The `lenient` policy delivers it, as it delivers everything.
-Over MPLS, `from_core` does not check it: whether it should is an open
-question of the design.
+Over MPLS, `from_core` does not check it, and delivers it: RFC 7432
+section 6 keeps the tag over MPLS (decided 2026-11-29, question 2 of
+`docs/design/vlan-vni.md`).
 
 `inner_vlan_tag` in `VXLAN::Fault` is that packet. The kernel's VXLAN
 delivers it (`docs/fault-matrix.md`).
+
+## A frame too big for its port is a drop
+
+A port's frame is sent as it is. The kernel refuses one longer than
+the device's MTU plus 14 octets, 18 with one tag, with `EMSGSIZE`
+(`docs/design/vlan-notes.md`). Such a frame is the drop `too_big`, as
+a frame too big for the underlay is. Any other send the kernel refuses,
+`ENETDOWN` on a port taken down or `ENOBUFS`, is the drop
+`send_failed`. Both are counted in `show.counters` and published as a
+`drop` event with the port, or the remote VTEP for a tunnel or core
+send, and the kernel's message.
 
 ## A known limit
 
