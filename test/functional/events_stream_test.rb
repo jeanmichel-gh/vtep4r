@@ -134,7 +134,11 @@ class Events_stream_Test < Test::Unit::TestCase
 
   def test_since_replays_and_a_drop_is_an_event
     @fabric.deliver('10.255.0.11', '10.255.0.99', Fault.wire(:no_i_flag, vni: 100), 50_000)
-    @vtepd.on_worker { nil } # the drop is processed once the worker answers
+    # The tunnel's reader thread takes the packet from the fabric and
+    # hands it to the worker, so asking the worker is not enough: it may
+    # answer before the packet reaches it. Wait for the event itself.
+    deadline = Time.now + 3
+    sleep 0.01 until @vtepd.events.seq >= 1 || Time.now > deadline
     s = UNIXSocket.new(@path)
     s.write(%({"id":1,"method":"events.subscribe","params":{"since":0}}\n))
     assert_equal 1, line(s)['result']['replayed']
