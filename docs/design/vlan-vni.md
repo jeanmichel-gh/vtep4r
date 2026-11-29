@@ -236,9 +236,9 @@ Its scenarios:
   h3 behind `10.255.0.13` in 200 and 300. l2 has no VNI 200 or 300,
   and l3 no VNI 100.
 - `vlan-down`: h3's `eth1.300` goes down, then up. VLAN 300's ping
-  stops and comes back, and VLAN 200's never stops. This needs a
-  scenario step for a device that is not a containerlab link. The
-  `interface:` step names a link end, so this is routescope's to add.
+  stops and comes back, and VLAN 200's never stops. routescope's
+  `interface:` step already takes a device that is not a link: measured
+  on 2026-11-29, routescope `docs/design/device-down.md`.
 - `unknown-vlan`: h1 has a fourth device, `eth1.400`, with
   172.16.40.1/24 and a MAC of its own, `02:00:00:00:04:01`. l1 has no
   VLAN 400. h1's ping to 172.16.40.2 fails, no VTEP learns
@@ -282,7 +282,7 @@ an S-VLAN of its own, and both use C-VLAN 10.
   device for. Its ping fails, and VLAN 10 of both customers still
   pings.
 
-Neither lab needs code beyond steps 1 and 2 below, but `vlan-down`.
+Neither lab needs code beyond steps 1 and 2 below.
 
 ## Tests
 
@@ -304,8 +304,9 @@ Neither lab needs code beyond steps 1 and 2 below, but `vlan-down`.
 1. vtep4r: the port check, the `inner_vlan` drop, `inner_vlan_tag` in
    the catalog and the matrix, and the lab tier run with VLAN devices.
 2. routescope: lab 1 and lab 2, with their scenarios but `vlan-down`.
-3. routescope: a scenario step for a device that is not a link, in a
-   spec of its own. Then `vlan-down`.
+3. routescope: `vlan-down`, and the `interface:` step on a device that
+   is not a link made a decided feature, in routescope
+   `docs/design/device-down.md` (approved 2026-11-29).
 
 ## As built
 
