@@ -282,4 +282,30 @@ class Api_Test < Test::Unit::TestCase
     end
     assert_equal 1, call('show.counters')[:result][:drops][:no_mpls_edge]
   end
+
+  # A send the kernel refuses is a drop, counted and published, not only
+  # a line in the log: EMSGSIZE, a frame too big for the port, is
+  # too_big; anything else is send_failed.
+  def test_a_send_the_kernel_refuses_is_a_counted_drop
+    from = @vtepd.events.seq
+    ports = @vtepd.instance_variable_get(:@ports)
+    errors = [Errno::EMSGSIZE, Errno::ENETDOWN]
+    ports.define_singleton_method(:send) { |*| raise errors.shift }
+    frame = ['020000000102020000000101' + '88b5' + '00' * 46].pack('H*')
+    2.times { @vtepd.on_worker { @vtepd.__send__(:execute, [Vtep::Deliver.new('eth2', frame)], port: 'eth3') } }
+    c = call('show.counters')[:result]
+    assert_equal({ too_big: 1, send_failed: 1 }, c[:drops].slice(:too_big, :send_failed))
+    assert_equal 0, c.dig(:ports, 'eth2', :tx).to_i, 'nothing sent'
+    drops = @vtepd.events.since(from).select { _1[:kind] == :drop || _1[:kind] == 'drop' }
+    assert_equal [%w[too_big eth2], %w[send_failed eth2]], drops.map { _1[:data].values_at(:reason, :port) }
+  end
+
+  def test_a_tunnel_send_the_kernel_refuses_is_a_counted_drop
+    tunnel = @vtepd.instance_variable_get(:@tunnel)
+    tunnel.define_singleton_method(:send) { |*| raise Errno::EMSGSIZE }
+    pk = Packet.new(Header.new(100), ['ffffffffffff020000000101' + '88b5' + '00' * 46].pack('H*'))
+    @vtepd.on_worker { @vtepd.__send__(:execute, [Vtep::Tunnel.new('10.255.0.12', pk, 49_152)], port: 'eth2') }
+    assert_equal 1, call('show.counters')[:result][:drops][:too_big]
+  end
 end
+

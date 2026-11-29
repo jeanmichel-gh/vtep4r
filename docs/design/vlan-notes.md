@@ -106,10 +106,8 @@ most MTU + 18. A veth whose peer has the smaller MTU refuses with
 is the underlay's, and a frame over `mtu` - 36 (`OVERHEAD`) is a
 `too_big` drop.
 
-**A gap found in vtep4rd.** `execute` in `vxlan/daemon/vtepd.rb`
-rescues `SystemCallError` from `@ports.send` with a warning in the log
-and counts nothing. So a frame too big for its port, `EMSGSIZE`, is
-lost with no drop and no counter. Not fixed; noted in the pull request.
+A frame the kernel refuses this way is a drop in vtep4rd: `too_big`
+for `EMSGSIZE`, `send_failed` for any other error (`docs/vlan.md`).
 
 ## What datalink-socket sees of tags
 

@@ -420,6 +420,19 @@ module VXLAN
           end
         rescue IOError, SystemCallError => e
           log(:warn, "#{a.class.name.split('::').last.downcase}: #{e.message}")
+          send_refused(a, e, port: port)
+        end
+      end
+
+      # A send the kernel refused is a drop: counted, and published as
+      # any other. EMSGSIZE is a frame too big for the device it leaves
+      # by, too_big as the underlay's mtu check says; anything else
+      # (ENETDOWN on a port taken down, ENOBUFS) is send_failed.
+      def send_refused(action, error, port:)
+        reason = error.is_a?(Errno::EMSGSIZE) ? :too_big : :send_failed
+        case action
+        when Vtep::Deliver then drop(reason, port: action.port, detail: error.message)
+        when Vtep::Tunnel, Vtep::Push then drop(reason, peer: action.vtep, port: port, detail: error.message)
         end
       end
 
