@@ -344,6 +344,9 @@ Step 1, 2026-11-28 (#19):
   no gem is measured in `docs/design/vlan-notes.md`.
 - **EVPN versions of these labs**, on bgp4rd, once the flood and learn
   ones pass.
+- **VID translation over MPLS.** Pop one inner tag in `from_core`,
+  as RFC 7432 section 6.1 asks of a disposition PE when a VLAN has a VID
+  per PE. See open question 2.
 - **PCP.** The kernel's VLAN devices map priorities with their own
   `egress-qos-map`. RFC 7348 is not read on mapping PCP to the outer
   header, so nothing is claimed.
@@ -354,4 +357,35 @@ Step 1, 2026-11-28 (#19):
    (2026-11-28): never both on one interface; two links when a lab
    needs both.
 2. **`inner_vlan` over MPLS.** Should `from_core` drop a tagged inner
-   frame too? RFC 7432 is to be read on it first.
+   frame too? RFC 7432 was read on it on 2026-11-29, from routescope's
+   `specs/rfc/rfc7432.txt`. "tagged" is only in section 6, and its one
+   erratum (5554) is on section 7's label encoding. What section 6 says
+   of the tag over MPLS, by service interface:
+
+   | Service interface | The tag over MPLS |
+   | --- | --- |
+   | 6.1 VLAN-Based, one VID on every PE | Nothing. |
+   | 6.1 VLAN-Based, a VID per PE | "the Ethernet frames transported over an MPLS/IP network SHOULD remain tagged with the originating VID, and a VID translation MUST be supported in the data path and MUST be performed on the disposition PE." |
+   | 6.2 VLAN Bundle | "The MPLS-encapsulated frames MUST remain tagged with the originating VID. Tag translation is NOT permitted." |
+   | 6.3 VLAN-Aware Bundle, one VID | "an MPLS-encapsulated packet MUST carry that VID." |
+   | 6.3 VLAN-Aware Bundle, a VID per PE | "the Ethernet frames transported over the MPLS/IP network MUST remain tagged with the originating VID, and VID translation is performed on the disposition PE." |
+
+   So RFC 7432 has no rule like RFC 7348 section 6.1's. Over MPLS a
+   tag is a SHOULD or a MUST in four of the five cases, and the fifth
+   says nothing. vtep4rd is VLAN-Based. With one VID on every PE, a
+   tagged frame from the core is not expected, nor forbidden. With a
+   VID per PE, a peer PE should send it tagged with its own VID, and
+   vtep4rd, the disposition PE, must translate it.
+
+   Today `from_core` delivers it as it came. It leaves by the port's
+   VLAN device with the far PE's tag still inside, so the CE gets two
+   tags: the known limit above.
+
+   Recommendation: no drop in `from_core`. It would cite no RFC, and it
+   would break the VLAN-Based case with a VID per PE. Later, as section
+   6.1 asks of a disposition PE: pop one inner tag before delivery. A
+   VLAN-Based MAC-VRF has one VLAN, so that tag is the originating VID,
+   and the port's VLAN device adds the local one. It needs a fault case
+   and an interop check against a PE that sends tagged frames. No
+   released router has been checked for sending them. Waiting for the
+   owner.
