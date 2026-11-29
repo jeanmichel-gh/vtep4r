@@ -39,14 +39,14 @@ the rules below. When this file does not say, do what bgp4r does.
 Built so far: the entry point, `version.rb`, `header.rb`, `packet.rb`,
 `validation.rb`, `fault.rb`, `gen.rb` and `gen/vary.rb`, `vtep.rb` and `vtep/` (`actions.rb`,
 `mac_table.rb`, `bridge_domain.rb`, `forwarder.rb`, `switch.rb`,
-`ports.rb`, `tunnel.rb`, `transport.rb`), `mpls.rb` and `mpls/` (`label.rb`,
+`ports.rb`, `tunnel.rb`, `transport.rb`, `stack.rb`), `mpls.rb` and `mpls/` (`label.rb`,
 `control_word.rb`, `packet.rb`, `validation.rb`, `fault.rb`),
 `logging.rb`, `daemon/` (`config.rb`,
 `vtepd.rb`, `events.rb`, `api.rb`, `client.rb`, `cli.rb`,
 `server.rb`), `sim/` (`config.rb`, `injector.rb`, `http.rb`,
 `server.rb`), `exe/vtep4rd`, `exe/vtep4r-cli` and `exe/vtep4r-sim`, the
 unit tier, seven functional tests, the lab tier (`test/lab/`: `lab_net.rb`,
-`kernel_test.rb`, `fault_matrix.rb`, `fault_matrix_test.rb` and
+`kernel_test.rb`, `vlan_test.rb`, `fault_matrix.rb`, `fault_matrix_test.rb` and
 `mpls_test.rb`), the
 generated `docs/fault-matrix.md`,
 the `Dockerfile`, the RFCs in `specs/` (7348, and 3031, 3032, 4182, 4385,
@@ -215,6 +215,7 @@ so CI cannot pass with nothing tested:
 
 ```sh
 sudo DATALINK_LIB=~/datalink-socket/lib ruby -I. test/lab/kernel_test.rb
+sudo DATALINK_LIB=~/datalink-socket/lib ruby -I. test/lab/vlan_test.rb
 sudo DATALINK_LIB=~/datalink-socket/lib ruby -I. test/lab/fault_matrix_test.rb
 sudo DATALINK_LIB=~/datalink-socket/lib ruby -I. test/lab/mpls_test.rb
 ```
@@ -243,6 +244,10 @@ It cleans up its namespaces, `vt4A`, `vt4B` and `vt4H`, and a run that
 was killed leaves them for the next run to delete first. A new
 namespace has `lo` down; the test brings it up, since vtep4r-sim's API
 binds 127.0.0.1.
+
+`vlan_test.rb` has namespaces of its own, `vl4A`, `vl4B` and `vl4H`:
+vtep4rd's ports are VLAN devices on one trunk, one VNI each, against a
+kernel VXLAN device per VNI (`docs/vlan.md`).
 
 The image, as isis4r's, with datalink-socket as a named build context.
 The `test` stage runs the unit tier, so an image that builds is one
@@ -354,7 +359,7 @@ three:
 | --- | --- |
 | 0a. The codec: `Mpls::Label`, `ControlWord`, `Packet`, `Validation`, `Fault` | Done, #16 |
 | 0b. A bridge domain's encapsulation and labels, the Forwarder's MPLS paths, and the API | Done, #17 |
-| 0c. The edge: receive, send, the transport's resolution; tests in network namespaces, and the check of FRR | Done, this pull request |
+| 0c. The edge: receive, send, the transport's resolution; tests in network namespaces, and the check of FRR | Done, #18 |
 
 FRR 10.7.1 imports EVPN routes from an MPLS PE into its VXLAN VNI,
 with or without an Encapsulation community of type MPLS, and programs
@@ -366,3 +371,15 @@ leaves its name at a later stage; an explicit null on top is skipped on
 receipt and never sent. The edge must take a packet only when its own
 label is the bottom one: with no S bit, the stack reads into the frame
 (`docs/mpls.md`).
+
+**VLANs and QinQ** are `docs/design/vlan-vni.md` (approved 2026-11-28):
+the kernel's VLAN devices are vtep4rd's ports, one VNI each, and
+vtep4rd never reads a tag. What was set aside, background traffic and
+reading the tags the kernel takes out, is in
+`docs/design/vlan-notes.md`, notes and not a plan.
+
+| Step | Status |
+| --- | --- |
+| 1. The parent rule, the `inner_vlan` drop, `inner_vlan_tag`, the lab tier with VLAN devices | Done, #19 |
+| 2. routescope: `vxlan-vlan-ruby` and `vxlan-qinq-ruby` | Built, routescope #405 |
+| 3. routescope: a scenario step for a device that is not a link, then `vlan-down` | Not started |

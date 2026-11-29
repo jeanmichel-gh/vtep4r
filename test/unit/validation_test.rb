@@ -85,6 +85,31 @@ class Validation_Test < Test::Unit::TestCase
     assert_equal %i[no_i_flag reserved_set short], names(packet('0400000000006400', ''))
   end
 
+  # RFC 7348 section 6.1: "Decapsulated VXLAN frames with the inner
+  # VLAN tag SHOULD be discarded unless configured otherwise."
+  TAGGED = ARP[0, 24] + '81000064' + ARP[24..]
+
+  def test_an_inner_802_1q_tag_is_a_drop
+    f = Validation.check(packet('0800000000006400', TAGGED))
+    assert_equal [:inner_vlan], f.map(&:name)
+    assert_equal :drop, f[0].action
+    assert_match(/RFC 7348 section 6\.1/, f[0].reason)
+    assert_match(/0x8100/, f[0].reason)
+  end
+
+  def test_an_inner_802_1ad_tag_is_a_drop
+    assert_equal [:inner_vlan], names(packet('0800000000006400', ARP[0, 24] + '88a803e8' + ARP[24..]))
+  end
+
+  def test_an_untagged_inner_frame_has_no_vlan_finding
+    assert_equal [], names(packet('0800000000006400', ARP[0, 24] + '9100006408'))
+  end
+
+  def test_a_tagged_inner_frame_is_dropped_under_rfc_and_delivered_under_lenient
+    assert_equal :drop, Validation.decide(packet('0800000000006400', TAGGED))
+    assert_equal :deliver, Validation.decide(packet('0800000000006400', TAGGED), policy: :lenient)
+  end
+
   # The receive policies.
 
   def test_rfc_policy

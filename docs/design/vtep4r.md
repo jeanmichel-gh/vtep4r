@@ -411,8 +411,9 @@ routescope's.
   repositories are reviewed together at the end (owner, 2026-11-17).
 - **Speed.** The trial's round trip was 1.1 ms against the kernel's
   0.4. Labs need correctness, not line rate. Is a target wanted?
-- **VLAN tags.** 802.1Q on a port, mapping a VLAN to a VNI.
-  datalink-socket's `Frame` has the tags. Later?
+- **VLAN tags.** 802.1Q on a port, mapping a VLAN to a VNI. Answered
+  by `docs/design/vlan-vni.md` (approved 2026-11-28): the kernel's
+  VLAN devices are the ports.
 - **IPv6 underlay.** IPv4 VTEP addresses first.
 - **ARP suppression**, for bgp4rd's type 2 routes that carry an IP.
   Later.

@@ -51,6 +51,14 @@ class Forwarder_Test < Test::Unit::TestCase
     assert_equal 0, bd.macs.size
   end
 
+  # RFC 7348 section 6.1: a tagged inner frame is discarded, and its
+  # source is not learned, since the frame went nowhere.
+  def test_a_tagged_inner_frame_from_the_tunnel_is_dropped_unlearned
+    tagged = ['ffffffffffff' '020000000102' '81000064' '88b5' + '00' * 42].pack('H*')
+    acts = Forwarder.from_tunnel({ 100 => bd }, '10.255.0.12', Packet.new(100, tagged).encode, policy: :rfc)
+    assert_equal [Drop.new(:inner_vlan)], acts
+  end
+
   def test_an_ignored_finding_is_noted
     pk = Packet.new({ vni: 100, flags: 0x0c }, frame('ffffffffffff', '020000000102')).encode
     acts = Forwarder.from_tunnel({ 100 => bd }, '10.255.0.12', pk, policy: :rfc)

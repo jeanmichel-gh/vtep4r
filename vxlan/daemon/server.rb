@@ -49,8 +49,10 @@ module VXLAN
 
       # Runs until a signal; answers the exit status. +edges+ is the seam
       # a test uses to run without root: ->(config) { [ports, tunnel] },
-      # or [ports, tunnel, core, transport] for the MPLS edge.
-      def start(argv, env = ENV, edges: nil)
+      # or [ports, tunnel, core, transport] for the MPLS edge. +lower+ says
+      # which device is below which: /sys/class/net for the kernel's
+      # edges, nothing for a test's, unless the test gives one.
+      def start(argv, env = ENV, edges: nil, lower: nil)
         opts = parse(argv)
         return usage(0) if opts[:help]
         if opts[:version]
@@ -60,11 +62,15 @@ module VXLAN
         return usage(1) if opts[:error] || opts[:file].nil?
 
         config = Config.load(opts[:file])
+        lower ||= edges ? Vtep::Stack::NONE : Vtep::Stack.sysfs
+        under, above = Vtep::Stack.conflict(config.ports, lower)
+        raise Config::Error, Vtep::Stack.refusal(under, above) if under
         # Everything that can be checked before a thread starts is.
         path = Api.check_path(opts[:socket] || config.socket || Client.default_socket(env))
         logger = Logging.to_io(opts[:log] || '-', level: opts[:debug] ? :debug : :info)
         ports, tunnel, core, transport = edges ? edges.call(config) : linux_edges(config)
-        vtepd = Vtepd.new(config, ports: ports, tunnel: tunnel, core: core, transport: transport, logger: logger).start
+        vtepd = Vtepd.new(config, ports: ports, tunnel: tunnel, core: core, transport: transport, logger: logger,
+                          lower: lower).start
         api = Api.new(vtepd, path: path, logger: logger, config_path: opts[:file]).start
         logger.call(:info, "vtep4rd answers on #{path}")
         wait_for_signals { reload(vtepd, opts[:file], logger) }

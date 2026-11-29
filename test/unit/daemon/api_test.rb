@@ -152,6 +152,22 @@ class Api_Test < Test::Unit::TestCase
     assert_match(/no vni 200/, call('vni.del', 'vni' => 200)[:error])
   end
 
+  # A parent and its VLAN devices are not both ports
+  # (docs/design/vlan-vni.md): vni.add on a VLAN device of a port is
+  # refused before any socket opens.
+  def test_vni_add_on_a_vlan_device_of_a_port_is_refused
+    @vtepd.stop
+    config = Daemon::Config.new('local' => '10.255.0.11', 'vnis' => [{ 'vni' => 100, 'ports' => ['eth2'] }])
+    @vtepd = Daemon::Vtepd.new(config, ports: Vtep::Ports.loopback({ 'eth2' => Datalink::Backends::Loopback::Wire.new }),
+                                       tunnel: Vtep::MemoryTunnel.new('10.255.0.11', Vtep::MemoryTunnel::Fabric.new),
+                                       logger: ->(*) {}, age_every: nil,
+                                       lower: ->(n) { n == 'eth2.100' ? ['eth2'] : [] }).start
+    api = Daemon::Api.new(@vtepd, path: '/nonexistent/never-started.sock')
+    r = api.handle('id' => 1, 'method' => 'vni.add', 'params' => { 'vni' => 200, 'ports' => ['eth2.100'] })
+    assert_match(/port eth2 is below eth2\.100: a parent and its VLAN devices are not both ports/, r[:error])
+    assert_equal [[100], ['eth2']], api.handle('id' => 2, 'method' => 'show.status')[:result].values_at(:vnis, :ports)
+  end
+
   def test_config_reload_without_a_file
     assert_match(/not started from a file/, call('config.reload')[:error])
   end
