@@ -382,4 +382,4 @@ reading the tags the kernel takes out, is in
 | --- | --- |
 | 1. The parent rule, the `inner_vlan` drop, `inner_vlan_tag`, the lab tier with VLAN devices | Done, #19 |
 | 2. routescope: `vxlan-vlan-ruby` and `vxlan-qinq-ruby` | Built, routescope #405 |
-| 3. routescope: a scenario step for a device that is not a link, then `vlan-down` | Not started |
+| 3. routescope: `vlan-down`, a device that is not a link (routescope `docs/design/device-down.md`) | Built, routescope #425 |
