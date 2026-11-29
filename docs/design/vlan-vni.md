@@ -346,18 +346,18 @@ Step 1, 2026-11-28 (#19):
   ones pass.
 - **VID translation over MPLS.** Pop one inner tag in `from_core`,
   as RFC 7432 section 6.1 asks of a disposition PE when a VLAN has a VID
-  per PE. See open question 2.
+  per PE. Question 2 below.
 - **PCP.** The kernel's VLAN devices map priorities with their own
   `egress-qos-map`. RFC 7348 is not read on mapping PCP to the outer
   header, so nothing is claimed.
 
-## Open questions
+## Questions
 
 1. **A parent with its VLAN devices.** Decided by the owner
    (2026-11-28): never both on one interface; two links when a lab
    needs both.
-2. **`inner_vlan` over MPLS.** Should `from_core` drop a tagged inner
-   frame too? RFC 7432 was read on it on 2026-11-29, from routescope's
+2. **`inner_vlan` over MPLS.** Decided: no drop. Should `from_core`
+   drop a tagged inner frame too? RFC 7432 was read on it on 2026-11-29, from routescope's
    `specs/rfc/rfc7432.txt`. "tagged" is only in section 6, and its one
    erratum (5554) is on section 7's label encoding. What section 6 says
    of the tag over MPLS, by service interface:
@@ -387,5 +387,7 @@ Step 1, 2026-11-28 (#19):
    VLAN-Based MAC-VRF has one VLAN, so that tag is the originating VID,
    and the port's VLAN device adds the local one. It needs a fault case
    and an interop check against a PE that sends tagged frames. No
-   released router has been checked for sending them. Waiting for the
-   owner.
+   released router has been checked for sending them.
+
+   Decided by the owner (2026-11-29): no drop in `from_core`. The pop
+   is under Later.
