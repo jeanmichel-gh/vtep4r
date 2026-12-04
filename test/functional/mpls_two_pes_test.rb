@@ -171,7 +171,7 @@ class Mpls_two_pes_Test < Test::Unit::TestCase
   def test_show_transport
     api = Daemon::Api.new(@pe1, path: '/nonexistent')
     rows = resolved(@pe1)
-    assert_equal [{ pe: '10.255.0.2', labels: [], gateway: '10.255.0.2', dev: 'core0', mac: '02:00:00:00:ff:02',
+    assert_equal [{ encap: 'mpls', pe: '10.255.0.2', labels: [], gateway: '10.255.0.2', dev: 'core0', mac: '02:00:00:00:ff:02',
                     src_mac: '02:00:00:00:ff:01', mtu: 1500, error: nil }],
                  rows.map { |r| r.except(:since) }
     assert_match(/\A\d{4}-\d\d-\d\dT/, rows[0][:since])

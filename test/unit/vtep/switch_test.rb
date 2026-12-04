@@ -320,4 +320,46 @@ end
     assert_equal 1, sw.drops[:unknown_label]
     assert_empty sw.events, 'nothing learned from the core'
   end
+
+  # EVPN over SRv6: our SIDs, across the VNIs.
+
+  def srv6_switch
+    Switch.new(local: '10.255.0.11', vnis: [
+                 { vni: 300, ports: %w[eth4], mode: :evpn, encap: :srv6,
+                   sids: { unicast: 'fc00:0:1:e002::', bum: 'fc00:0:1:e003::' } },
+                 { vni: 400, ports: %w[eth5], mode: :evpn, encap: :srv6 },
+                 { vni: 100, ports: %w[eth2], mode: :evpn, encap: :mpls, labels: { unicast: 25_000, bum: 25_001 } }
+               ])
+  end
+
+  def test_the_sids_we_gave
+    sw = srv6_switch
+    assert_equal({ 'fc00:0:1:e002::' => [300, :unicast], 'fc00:0:1:e003::' => [300, :bum] }, sw.sids)
+    assert_equal({ 25_000 => [100, :unicast], 25_001 => [100, :bum] }, sw.labels, 'labels and SIDs kept apart')
+    assert sw.set_sids(400, unicast: 'fc00:0:1:e004::', bum: 'fc00:0:1:e005::')
+    assert_equal 4, sw.sids.size
+    sw.set_sids(400, unicast: 'fc00:0:1:e006::', bum: 'fc00:0:1:e005::')
+    refute sw.sids.key?('fc00:0:1:e004::'), 'a SID given up is no longer ours'
+    sw.del_vni(300)
+    assert_equal %w[fc00:0:1:e005:: fc00:0:1:e006::], sw.sids.keys.sort
+  end
+
+  def test_a_sid_is_one_vnis
+    sw = srv6_switch
+    e = assert_raise(ArgumentError) { sw.set_sids(400, unicast: 'FC00:0:1:E003::', bum: 'fc00:0:1:e009::') }
+    assert_match(/sid fc00:0:1:e003:: is vni 300's/, e.message)
+    assert_raise(ArgumentError) do
+      sw.add_vni(vni: 500, ports: [], mode: :evpn, encap: :srv6, sids: { unicast: 'fc00:0:1:e009::', bum: 'fc00:0:1:e002::' })
+    end
+    assert_nil sw.bridge(500)
+  end
+
+  def test_from_srv6_through_the_switch
+    sw = srv6_switch
+    out = sw.from_srv6('fc00:0:1:e003::', frame(BCAST, H2), 0)
+    assert_equal ['eth4'], out.grep(Deliver).map(&:port)
+    sw.from_srv6('fc00:0:1:e009::', frame(BCAST, H2), 0)
+    assert_equal 1, sw.drops[:unknown_sid]
+    assert_empty sw.events, 'nothing learned from the core'
+  end
 end

@@ -44,7 +44,7 @@ class Config_Test < Test::Unit::TestCase
     assert_equal :rfc, c.receive_policy
     assert_equal 1500, c.mtu
     assert_equal [{ vni: 100, ports: ['eth2'], mode: :learn, flood: ['10.255.0.12'], ageing: 300, encap: :vxlan,
-                    labels: nil }], c.vnis
+                    labels: nil, sids: nil }], c.vnis
     assert_equal ['eth2'], c.ports
   end
 
@@ -105,6 +105,31 @@ class Config_Test < Test::Unit::TestCase
       assert_raise(VXLAN::Daemon::Config::Error, l.inspect) do
         VXLAN::Daemon::Config.new('local' => '1.1.1.1', 'vnis' => [base.merge('labels' => l)])
       end
+    end
+  end
+
+  def test_an_srv6_vni_and_the_srv6_block
+    c = VXLAN::Daemon::Config.new('local' => '10.255.0.11', 'srv6' => { 'source' => 'FC00:0:1:0::1' },
+                                  'vnis' => [{ 'vni' => 300, 'ports' => ['eth4'], 'mode' => 'evpn', 'encap' => 'srv6',
+                                               'sids' => { 'unicast' => 'fc00:0:1:e002::', 'bum' => 'fc00:0:1:e003::' } }])
+    assert_equal 'fc00:0:1::1', c.srv6_source
+    assert_equal [:srv6, { unicast: 'fc00:0:1:e002::', bum: 'fc00:0:1:e003::' }], c.vnis[0].values_at(:encap, :sids)
+    VXLAN::Vtep::Switch.new(**c.switch_args)
+    assert_nil VXLAN::Daemon::Config.new('local' => '1.1.1.1').srv6_source
+  end
+
+  def test_sids_are_both_or_neither_and_nothing_else
+    base = { 'vni' => 300, 'mode' => 'evpn', 'encap' => 'srv6' }
+    [{ 'unicast' => 'fc00::1' }, { 'unicast' => 'fc00::1', 'bum' => 'fc00::2', 'arg' => 1 }, %w[fc00::1 fc00::2]].each do |l|
+      assert_raise(VXLAN::Daemon::Config::Error, l.inspect) do
+        VXLAN::Daemon::Config.new('local' => '1.1.1.1', 'vnis' => [base.merge('sids' => l)])
+      end
+    end
+  end
+
+  def test_the_srv6_block_is_checked
+    [{ 'source' => '10.0.0.1' }, { 'source' => 'nonsense' }, {}, { 'source' => 'fc00::1', 'locator' => 'main' }, 'fc00::1'].each do |s|
+      assert_raise(VXLAN::Daemon::Config::Error, s.inspect) { VXLAN::Daemon::Config.new('local' => '1.1.1.1', 'srv6' => s) }
     end
   end
 end
