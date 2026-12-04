@@ -61,10 +61,10 @@ module VXLAN
 
           return acts << Deliver.new(loc.name, octets) if loc.port?
 
-          return acts << (bd.mpls? ? push(loc.name, loc.label, octets) : tunnel(bd, loc.name, octets, mtu))
+          return acts << remote(bd, loc.name, loc, octets, mtu)
         end
         (bd.ports - [port]).each { |p| acts << Deliver.new(p, octets) }
-        copies = bd.flood.map { |v| bd.mpls? ? push(v, bd.flood_label(v), octets) : tunnel(bd, v, octets, mtu) }
+        copies = bd.flood.map { |v| remote(bd, v, nil, octets, mtu) }
         drops = copies.grep(Drop)
         acts.concat(copies - drops)
         acts << drops.first unless drops.empty?
@@ -145,6 +145,33 @@ module VXLAN
         acts
       end
 
+      # A frame that came over SRv6 to our SID +sid+, the IPv6 header
+      # already removed, for the bridge domains +by_sid+ (a Hash of our SID
+      # to [BridgeDomain, :unicast or :bum]).
+      #
+      # A SID we did not give out goes nowhere. To the End.DT2U SID a
+      # known local MAC is delivered to its port, and an unknown one goes
+      # to every port (RFC 8986 section 4.11, S04 to S08); to the End.DT2M
+      # SID every frame goes to every port (section 4.12, S04: no
+      # Arg.FE2 here, since this edge is single-homed). Nothing is learned
+      # from the core: in EVPN that is the control plane's (the notes on
+      # S03 of both sections).
+      def from_srv6(by_sid, sid, octets)
+        bd, kind = by_sid[sid]
+        return [Drop.new(:unknown_sid)] unless bd
+        return [Drop.new(:not_a_frame)] if octets.bytesize < ETHERNET_HEADER
+
+        dst = Datalink::MAC.from_bytes(octets.byteslice(0, 6))
+        entry = (bd.macs.lookup(dst) if kind == :unicast && !dst.multicast?)
+        if entry
+          # Never back into the core: as from_tunnel, no loops.
+          return [Drop.new(:split_horizon)] if entry.location.vtep?
+
+          return [Deliver.new(entry.location.name, octets)]
+        end
+        bd.ports.map { |p| Deliver.new(p, octets) }
+      end
+
       # A hash of the inner Ethernet header, so every packet of a flow has
       # the same port and ECMP keeps it on one path. FNV-1a, 32 bits.
       def source_port(octets)
@@ -161,6 +188,21 @@ module VXLAN
         Tunnel.new(vtep, Packet.new(Header.new(bd.vni), octets), source_port(octets))
       end
       private_class_method :tunnel
+
+      # A frame to a remote VTEP or PE: its packet for the encapsulation.
+      # +loc+ is a known MAC's location, or nil for a flood copy.
+      def remote(bd, vtep, loc, octets, mtu)
+        if bd.mpls?
+          push(vtep, loc ? loc.label : bd.flood_label(vtep), octets)
+        elsif bd.srv6?
+          # The MTU is the edge's, as over MPLS: the kernel's route to
+          # the SID says which device the packet leaves by.
+          EncapsL2.new(vtep, loc ? loc.sid : bd.flood_sid(vtep), octets)
+        else
+          tunnel(bd, vtep, octets, mtu)
+        end
+      end
+      private_class_method :remote
 
       # The remote PE's label, the control word (RFC 7432 section 18) and
       # the frame. The MTU is the edge's to check, since only it knows how

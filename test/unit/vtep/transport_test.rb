@@ -98,4 +98,34 @@ class Transport_Test < Test::Unit::TestCase
   def test_output_that_is_not_json
     assert_match(/ip route get 10.255.0.2/, transport('route get 10.255.0.2' => [true, 'oops']).resolve('10.255.0.2').error)
   end
+
+  # The route to an SRv6 SID, as `ip -j -6 route get fibmatch` answered in
+  # bgp4r's measurement (iproute2 6.19, kernel 7.0).
+  FIB = '[{"dst":"fc00:0:2::/48","gateway":"fc00:12::2","dev":"ab","protocol":"static","metric":1024,"flags":[],' \
+        '"pref":"medium"}]'
+  DEFAULT6 = '[{"dst":"default","gateway":"fc00:12::2","dev":"ab","metric":1024,"flags":[],"pref":"medium"}]'
+
+  def test_a_sids_route
+    t = transport('-6 route get fibmatch fc00:0:2:e002::' => [true, FIB])
+    r = t.resolve_sid('fc00:0:2::1', 'fc00:0:2:e002::')
+    assert_equal({ pe: 'fc00:0:2::1', sid: 'fc00:0:2:e002::', prefix: 'fc00:0:2::/48', gateway: 'fc00:12::2', dev: 'ab',
+                   error: nil }, r.to_h)
+    assert r.ok?
+    assert_equal [%w[ip -j -6 route get fibmatch fc00:0:2:e002::]], @asked
+  end
+
+  def test_a_sid_reached_only_by_the_default_route_does_not_resolve
+    r = transport('-6 route get fibmatch fc00:0:2:e002::' => [true, DEFAULT6]).resolve_sid('fc00:0:2::1', 'fc00:0:2:e002::')
+    refute r.ok?
+    assert_equal 'default', r.prefix
+    assert_match(/only by the default route/, r.error)
+  end
+
+  def test_a_sid_with_no_route
+    r = transport('-6 route get fibmatch fc00:0:2:e002::' => [false, "RTNETLINK answers: Network is unreachable\n"])
+        .resolve_sid('fc00:0:2::1', 'fc00:0:2:e002::')
+    assert_equal 'no route to SID fc00:0:2:e002::: RTNETLINK answers: Network is unreachable', r.error
+    r = transport('-6 route get fibmatch fc00:0:2:e002::' => [true, 'nonsense']).resolve_sid('fc00:0:2::1', 'fc00:0:2:e002::')
+    assert_match(/ip route get fc00:0:2:e002::/, r.error)
+  end
 end

@@ -21,6 +21,7 @@
 #++
 
 require 'yaml'
+require 'ipaddr'
 
 module VXLAN
   module Daemon
@@ -33,6 +34,8 @@ module VXLAN
     #   ageing: 300
     #   mtu: 1500
     #   core: [eth1]             # EVPN over MPLS: the devices toward the core
+    #   srv6:                    # EVPN over SRv6: the PE's IPv6 address,
+    #     source: fc00:0:1::1    # the source of what it sends
     #   vnis:
     #     - vni: 100
     #       ports: [eth2]
@@ -43,14 +46,21 @@ module VXLAN
     #       mode: evpn
     #       encap: mpls            # vxlan, the default, or mpls
     #       labels: { unicast: 25000, bum: 25001 }   # or set later by vni.labels
+    #     - vni: 300               # EVPN over SRv6
+    #       ports: [eth4]
+    #       mode: evpn
+    #       encap: srv6
+    #       sids: { unicast: 'fc00:0:1:e002::', bum: 'fc00:0:1:e003::' }   # or set later by vni.sids
     class Config
       class Error < StandardError; end
 
-      TOP = %w[local socket receive_policy ageing mtu core vnis].freeze
-      VNI = %w[vni ports mode flood ageing encap labels].freeze
+      TOP = %w[local socket receive_policy ageing mtu core srv6 vnis].freeze
+      VNI = %w[vni ports mode flood ageing encap labels sids].freeze
       LABELS = %w[unicast bum].freeze
+      SRV6 = %w[source].freeze
 
-      attr_reader :local, :socket, :receive_policy, :ageing, :mtu, :vnis, :core
+      # srv6_source is nil when there is no srv6: block.
+      attr_reader :local, :socket, :receive_policy, :ageing, :mtu, :vnis, :core, :srv6_source
 
       def self.load(path)
         new(YAML.safe_load(File.read(path), filename: path) || {})
@@ -69,6 +79,7 @@ module VXLAN
         @ageing = Integer(h['ageing'] || 300)
         @mtu = Integer(h['mtu'] || 1500)
         @core = Array(h['core']).map(&:to_s)
+        @srv6_source = srv6(h['srv6'])
         @vnis = Array(h['vnis']).map { |v| vni(v) }
       rescue ArgumentError, TypeError => e
         raise Error, e.message
@@ -99,7 +110,34 @@ module VXLAN
         { vni: Integer(v['vni'] || raise(Error, 'vnis: an entry has no vni')),
           ports: Array(v['ports']).map(&:to_s), mode: (v['mode'] || 'learn').to_sym,
           flood: Array(v['flood']).map(&:to_s), ageing: Integer(v['ageing'] || @ageing),
-          encap: (v['encap'] || 'vxlan').to_sym, labels: labels(v) }
+          encap: (v['encap'] || 'vxlan').to_sym, labels: labels(v), sids: sids(v) }
+      end
+
+      # { unicast:, bum: }, both or neither, or nil: two SIDs, as text.
+      def sids(v)
+        l = v['sids'] or return nil
+        raise Error, "vni #{v['vni']}: sids is a mapping of unicast and bum" unless l.is_a?(Hash)
+
+        l = l.transform_keys(&:to_s)
+        refuse(l.keys - LABELS, 'sids key')
+        raise Error, "vni #{v['vni']}: sids needs both unicast and bum" unless (LABELS - l.keys).empty?
+
+        { unicast: l['unicast'].to_s, bum: l['bum'].to_s }
+      end
+
+      def srv6(s)
+        return nil if s.nil?
+        raise Error, 'srv6 is a mapping with source' unless s.is_a?(Hash)
+
+        s = s.transform_keys(&:to_s)
+        refuse(s.keys - SRV6, 'srv6 key')
+        src = s['source'] or raise Error, 'srv6: source, the PE\'s IPv6 address, is required'
+        a = IPAddr.new(src.to_s)
+        raise Error, "srv6: source #{src} is not an IPv6 address" unless a.ipv6?
+
+        a.to_s
+      rescue IPAddr::Error
+        raise Error, "srv6: source #{src.inspect} is not an IPv6 address"
       end
 
       # { unicast:, bum: }, both or neither, or nil.

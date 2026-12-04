@@ -46,6 +46,7 @@ module VXLAN
         @bridges = {}
         @by_port = {}
         @by_label = {}
+        @by_sid = {}
         @lower = lower
         vnis.each { |v| add_bridge(BridgeDomain.new(**v)) }
         @events = []
@@ -75,6 +76,28 @@ module VXLAN
       # The octets after an Ethernet header of EtherType 0x8847.
       def from_core(octets, now)
         apply(Forwarder.from_core(@by_label, octets, policy: @policy), now)
+      end
+
+      # A frame that came over SRv6 to our SID +sid+, past its IPv6 header.
+      def from_srv6(sid, octets, now)
+        apply(Forwarder.from_srv6(@by_sid, sid, octets), now)
+      end
+
+      # Our SIDs, sid => [vni, :unicast or :bum], for show.sids.
+      def sids
+        @by_sid.transform_values { |bd, kind| [bd.vni, kind] }
+      end
+
+      # An SRv6 bridge domain's two SIDs, for vtep4rd's vni.sids. A SID
+      # another VNI has is refused. true when they changed.
+      def set_sids(vni, unicast:, bum:)
+        bd = @bridges[vni] or raise ArgumentError, "no vni #{vni}"
+        taken = [unicast, bum].map { |s| BridgeDomain.sid(s) }.select { |s| (o = @by_sid[s]) && o[0] != bd }
+        raise ArgumentError, "vni #{vni}: sid #{taken.first} is vni #{@by_sid[taken.first][0].vni}'s" unless taken.empty?
+
+        changed = bd.set_sids(unicast: unicast, bum: bum)
+        index_labels
+        changed
       end
 
       # Our labels, label => [vni, :unicast or :bum], for show.labels.
@@ -124,6 +147,9 @@ module VXLAN
         (bd.labels || {}).each_value do |l|
           raise ArgumentError, "vni #{bd.vni}: label #{l} is vni #{@by_label[l][0].vni}'s" if @by_label.key?(l)
         end
+        (bd.sids || {}).each_value do |s|
+          raise ArgumentError, "vni #{bd.vni}: sid #{s} is vni #{@by_sid[s][0].vni}'s" if @by_sid.key?(s)
+        end
 
         under, above = Stack.conflict(@by_port.keys + bd.ports, @lower)
         raise ArgumentError, Stack.refusal(under, above) if under
@@ -138,13 +164,17 @@ module VXLAN
         bd
       end
 
+      # Our labels and our SIDs, each to its bridge domain and kind.
       def index_labels
         @by_label = {}
+        @by_sid = {}
         @bridges.each_value do |bd|
-          next unless bd.labels
+          [[@by_label, bd.labels], [@by_sid, bd.sids]].each do |index, given|
+            next unless given
 
-          @by_label[bd.labels[:unicast]] = [bd, :unicast]
-          @by_label[bd.labels[:bum]] = [bd, :bum]
+            index[given[:unicast]] = [bd, :unicast]
+            index[given[:bum]] = [bd, :bum]
+          end
         end
       end
 

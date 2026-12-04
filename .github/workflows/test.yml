@@ -43,6 +43,8 @@ jobs:
           sudo apt-get install -y -q tcpdump "linux-modules-extra-$(uname -r)" || sudo apt-get install -y -q tcpdump
       - name: The MPLS edge against the kernel's label switching, as root
         run: sudo -E env "PATH=$PATH" VTEP4R_LAB_REQUIRED=1 bundle exec ruby -I. test/lab/mpls_test.rb
+      - name: The SRv6 edge against the kernel's IPv6 routing, as root
+        run: sudo -E env "PATH=$PATH" VTEP4R_LAB_REQUIRED=1 bundle exec ruby -I. test/lab/srv6_test.rb
 
   ruby:
     name: ruby ${{ matrix.ruby }}
@@ -86,4 +88,10 @@ jobs:
         timeout-minutes: 2
       - name: Functional test (vtep4r-sim as a program)
         run: bundle exec ruby -I. test/functional/sim_program_test.rb
+        timeout-minutes: 2
+      - name: Functional test (two MPLS PEs in one process)
+        run: bundle exec ruby -I. test/functional/mpls_two_pes_test.rb
+        timeout-minutes: 2
+      - name: Functional test (two SRv6 PEs in one process)
+        run: bundle exec ruby -I. test/functional/srv6_two_pes_test.rb
         timeout-minutes: 2

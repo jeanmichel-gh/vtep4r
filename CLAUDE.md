@@ -39,18 +39,18 @@ the rules below. When this file does not say, do what bgp4r does.
 Built so far: the entry point, `version.rb`, `header.rb`, `packet.rb`,
 `validation.rb`, `fault.rb`, `gen.rb` and `gen/vary.rb`, `vtep.rb` and `vtep/` (`actions.rb`,
 `mac_table.rb`, `bridge_domain.rb`, `forwarder.rb`, `switch.rb`,
-`ports.rb`, `tunnel.rb`, `transport.rb`, `stack.rb`), `mpls.rb` and `mpls/` (`label.rb`,
+`ports.rb`, `tunnel.rb`, `transport.rb`, `stack.rb`, `srv6_edge.rb`), `mpls.rb` and `mpls/` (`label.rb`,
 `control_word.rb`, `packet.rb`, `validation.rb`, `fault.rb`),
 `logging.rb`, `daemon/` (`config.rb`,
 `vtepd.rb`, `events.rb`, `api.rb`, `client.rb`, `cli.rb`,
 `server.rb`), `sim/` (`config.rb`, `injector.rb`, `http.rb`,
 `server.rb`), `exe/vtep4rd`, `exe/vtep4r-cli` and `exe/vtep4r-sim`, the
-unit tier, seven functional tests, the lab tier (`test/lab/`: `lab_net.rb`,
-`kernel_test.rb`, `vlan_test.rb`, `fault_matrix.rb`, `fault_matrix_test.rb` and
-`mpls_test.rb`), the
+unit tier, eight functional tests, the lab tier (`test/lab/`: `lab_net.rb`,
+`kernel_test.rb`, `vlan_test.rb`, `fault_matrix.rb`, `fault_matrix_test.rb`,
+`mpls_test.rb` and `srv6_test.rb`), the
 generated `docs/fault-matrix.md`,
-the `Dockerfile`, the RFCs in `specs/` (7348, and 3031, 3032, 4182, 4385,
-7432 and 8365 for MPLS) and one capture in
+the `Dockerfile`, the RFCs in `specs/` (7348; 3031, 3032, 4182, 4385,
+7432 and 8365 for MPLS; 8200, 8986 and 9252 for SRv6) and one capture in
 `test/fixtures/`. The rest is planned.
 
 ```
@@ -193,6 +193,7 @@ DATALINK_LIB=~/datalink-socket/lib ruby -I. test/functional/events_stream_test.r
 DATALINK_LIB=~/datalink-socket/lib ruby -I. test/functional/sim_test.rb
 DATALINK_LIB=~/datalink-socket/lib ruby -I. test/functional/sim_program_test.rb
 DATALINK_LIB=~/datalink-socket/lib ruby -I. test/functional/mpls_two_pes_test.rb
+DATALINK_LIB=~/datalink-socket/lib ruby -I. test/functional/srv6_two_pes_test.rb
 ```
 
 `programs_test.rb` and `sim_program_test.rb` run the programs as a
@@ -218,7 +219,13 @@ sudo DATALINK_LIB=~/datalink-socket/lib ruby -I. test/lab/kernel_test.rb
 sudo DATALINK_LIB=~/datalink-socket/lib ruby -I. test/lab/vlan_test.rb
 sudo DATALINK_LIB=~/datalink-socket/lib ruby -I. test/lab/fault_matrix_test.rb
 sudo DATALINK_LIB=~/datalink-socket/lib ruby -I. test/lab/mpls_test.rb
+sudo DATALINK_LIB=~/datalink-socket/lib ruby -I. test/lab/srv6_test.rb
 ```
+
+`srv6_test.rb` runs two vtep4rd as SRv6 PEs across plain IPv6 routing
+in five namespaces, `vs6H1`, `vs6A`, `vs6P`, `vs6B` and `vs6H2`, and needs
+tcpdump. Each PE's SIDs are put in its local table by the test, as
+bgp4rd will put them (`docs/srv6.md`).
 
 `mpls_test.rb` runs two vtep4rd as PEs across the kernel's label
 switching in five namespaces, `vm4H1`, `vm4A`, `vm4P`, `vm4B` and
@@ -371,6 +378,19 @@ leaves its name at a later stage; an explicit null on top is skipped on
 receipt and never sent. The edge must take a packet only when its own
 label is the bottom one: with no S bit, the stack reads into the frame
 (`docs/mpls.md`).
+
+**EVPN over SRv6** is bgp4r's `docs/design/evpn-srv6.md` (approved
+2026-12-04). The kernel has no End.DT2U or End.DT2M and no L2 ingress
+into SRv6, so vtep4rd is the data plane. Its pull request 0, vtep4rd's
+SRv6 edge, is here (`docs/srv6.md`):
+
+| Step | Status |
+| --- | --- |
+| 0. SRv6 bridge domains, their forwarding and API, the raw socket both ways with `IPV6_PMTUDISC_DO`, the routes to the remote SIDs; tests in network namespaces | Done, this pull request |
+
+bgp4r's pull requests 1 and 2 come next: bgp4rd gives out the SIDs,
+installs them as `local` routes, and drives vtep4rd with `vni.sids`,
+`mac.add sid=` and `vni.flood.add sid=`.
 
 **VLANs and QinQ** are `docs/design/vlan-vni.md` (approved 2026-11-28):
 the kernel's VLAN devices are vtep4rd's ports, one VNI each, and

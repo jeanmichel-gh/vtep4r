@@ -307,5 +307,62 @@ class Api_Test < Test::Unit::TestCase
     @vtepd.on_worker { @vtepd.__send__(:execute, [Vtep::Tunnel.new('10.255.0.12', pk, 49_152)], port: 'eth2') }
     assert_equal 1, call('show.counters')[:result][:drops][:too_big]
   end
-end
 
+  # EVPN over SRv6.
+
+  def add_srv6(sids = { 'unicast' => 'fc00:0:1:e002::', 'bum' => 'fc00:0:1:e003::' })
+    call('vni.add', { 'vni' => 300, 'ports' => ['eth3'], 'mode' => 'evpn', 'encap' => 'srv6', 'sids' => sids }.compact)
+  end
+
+  def test_an_srv6_vni_added_with_its_sids
+    r = add_srv6[:result]
+    assert_equal [:srv6, { unicast: 'fc00:0:1:e002::', bum: 'fc00:0:1:e003::' }], r.values_at(:encap, :sids)
+    row = call('show.vnis')[:result].find { |v| v[:vni] == 300 }
+    assert_equal [:srv6, { unicast: 'fc00:0:1:e002::', bum: 'fc00:0:1:e003::' }, {}], row.values_at(:encap, :sids, :flood_sids)
+    refute row.key?(:labels)
+    assert_equal [{ sid: 'fc00:0:1:e002::', vni: 300, kind: :unicast }, { sid: 'fc00:0:1:e003::', vni: 300, kind: :bum }],
+                 call('show.sids')[:result]
+  end
+
+  def test_vni_sids_sets_them_later
+    add_srv6(nil)
+    assert_nil call('show.vnis')[:result].find { |v| v[:vni] == 300 }[:sids]
+    r = call('vni.sids', 'vni' => 300, 'unicast' => 'fc00:0:1:e012::', 'bum' => 'fc00:0:1:e013::')[:result]
+    assert_equal [true, { unicast: 'fc00:0:1:e012::', bum: 'fc00:0:1:e013::' }], r.values_at(:changed, :sids)
+    refute call('vni.sids', 'vni' => 300, 'unicast' => 'fc00:0:1:e012::', 'bum' => 'fc00:0:1:e013::')[:result][:changed]
+    assert_match(/sids are for encap srv6/, call('vni.sids', 'vni' => 100, 'unicast' => 'fc00::1', 'bum' => 'fc00::2')[:error])
+    assert_match(/not an IPv6 address/, call('vni.sids', 'vni' => 300, 'unicast' => '10.0.0.1', 'bum' => 'fc00::2')[:error])
+  end
+
+  def test_a_remote_mac_and_flood_entry_over_srv6_carry_the_pes_sid
+    add_srv6
+    pe = 'fc00:0:2::1'
+    assert_match(/needs the remote PE's sid/, call('mac.add', 'vni' => 300, 'mac' => '02:00:00:00:03:02', 'vtep' => pe)[:error])
+    assert_match(/a label is for encap mpls/,
+                 call('mac.add', 'vni' => 300, 'mac' => '02:00:00:00:03:02', 'vtep' => pe, 'label' => 26_000, 'sid' => 'fc00:0:2:e002::')[:error])
+    r = call('mac.add', 'vni' => 300, 'mac' => '02:00:00:00:03:02', 'vtep' => pe, 'sid' => 'FC00:0:2:E002::')[:result]
+    assert_equal 'fc00:0:2:e002::', r[:sid]
+    assert_equal 'fc00:0:2:e002::', call('show.macs', 'vni' => 300)[:result][0][:sid]
+    assert_match(/needs the remote PE's sid/, call('vni.flood.add', 'vni' => 300, 'vtep' => pe)[:error])
+    r = call('vni.flood.add', 'vni' => 300, 'vtep' => pe, 'sid' => 'fc00:0:2:e003::')[:result]
+    assert_equal [true, 'fc00:0:2:e003::'], r.values_at(:changed, :sid)
+    assert_equal({ pe => 'fc00:0:2:e003::' }, call('show.vnis')[:result].find { |v| v[:vni] == 300 }[:flood_sids])
+  end
+
+  def test_a_vxlan_vni_takes_no_sid
+    assert_match(/a sid is for encap srv6/, call('mac.add', 'vni' => 100, 'mac' => '02:00:00:00:02:02', 'vtep' => '10.255.0.12', 'sid' => 'fc00::1')[:error])
+    assert_match(/a sid is for encap srv6/, call('vni.flood.add', 'vni' => 100, 'vtep' => '10.255.0.13', 'sid' => 'fc00::1')[:error])
+    assert_match(/needs mode evpn/, call('vni.add', 'vni' => 301, 'ports' => [], 'encap' => 'srv6')[:error])
+  end
+
+  # Without an SRv6 edge, what would go to a PE's SID is a drop of its own.
+  def test_a_frame_for_a_sid_is_a_no_srv6_edge_drop
+    add_srv6
+    call('vni.flood.add', 'vni' => 300, 'vtep' => 'fc00:0:2::1', 'sid' => 'fc00:0:2:e003::')
+    @vtepd.on_worker do |sw|
+      @vtepd.send(:execute, sw.from_port('eth3', ['ffffffffffff020000000101' + '88b5' + '00' * 46].pack('H*'), @now), port: 'eth3')
+    end
+    assert_equal 1, call('show.counters')[:result][:drops][:no_srv6_edge]
+    refute call('show.status')[:result].key?(:srv6_source)
+  end
+end

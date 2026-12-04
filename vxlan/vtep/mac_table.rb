@@ -114,6 +114,7 @@ module VXLAN
             port: (e.location.name if e.location.port?), vtep: (e.location.name if e.location.vtep?),
             origin: e.origin, age: ((now - e.seen).round(1) if e.seen), seq: e.seq, moves: e.moves }
             .tap { |r| r[:label] = e.location.label if e.location.label }
+            .tap { |r| r[:sid] = e.location.sid if e.location.sid }
         end
       end
     end

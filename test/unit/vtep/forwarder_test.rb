@@ -181,4 +181,63 @@ class Forwarder_Test < Test::Unit::TestCase
       assert_equal e[:expect] != :drop, delivered, e[:name]
     end
   end
+
+  # EVPN over SRv6 (bgp4r docs/design/evpn-srv6.md): pe2 gave End.DT2U
+  # fc00:0:2:e002:: and End.DT2M fc00:0:2:e003::; we gave fc00:0:1:e002::
+  # and fc00:0:1:e003::.
+
+  def srv6_bd
+    @srv6_bd ||= BridgeDomain.new(vni: 300, ports: %w[eth5 eth6], mode: :evpn, encap: :srv6,
+                                  sids: { unicast: 'fc00:0:1:e002::', bum: 'fc00:0:1:e003::' }).tap do |b|
+      b.flood_add('fc00:0:2::1', sid: 'fc00:0:2:e003::')
+      b.macs.add(Datalink::MAC.new('02:00:00:00:02:02'), Location.vtep('fc00:0:2::1', sid: 'fc00:0:2:e002::'))
+      b.macs.add(Datalink::MAC.new('02:00:00:00:01:03'), Location.port('eth6'))
+    end
+  end
+
+  def by_sid
+    { 'fc00:0:1:e002::' => [srv6_bd, :unicast], 'fc00:0:1:e003::' => [srv6_bd, :bum] }
+  end
+
+  def test_a_known_remote_mac_goes_to_its_pes_end_dt2u_sid
+    f = frame('020000000202', '020000000101')
+    acts = Forwarder.from_port(srv6_bd, 'eth5', f, mtu: 1500)
+    assert_equal [EncapsL2.new('fc00:0:2::1', 'fc00:0:2:e002::', f)], acts.grep(EncapsL2)
+    assert_empty acts.grep(Tunnel) + acts.grep(Push) + acts.grep(Deliver)
+  end
+
+  def test_a_broadcast_goes_to_each_pes_end_dt2m_sid
+    f = frame('ffffffffffff', '020000000101')
+    acts = Forwarder.from_port(srv6_bd, 'eth5', f, mtu: 1500)
+    assert_equal [EncapsL2.new('fc00:0:2::1', 'fc00:0:2:e003::', f)], acts.grep(EncapsL2)
+    assert_equal ['eth6'], acts.grep(Deliver).map(&:port)
+  end
+
+  # RFC 8986 section 4.11, S04 to S08.
+  def test_to_our_end_dt2u_sid_a_known_mac_goes_to_its_port
+    f = frame('020000000103', '020000000202')
+    assert_equal [Deliver.new('eth6', f)], Forwarder.from_srv6(by_sid, 'fc00:0:1:e002::', f)
+  end
+
+  def test_to_our_end_dt2u_sid_an_unknown_mac_floods_every_port
+    acts = Forwarder.from_srv6(by_sid, 'fc00:0:1:e002::', frame('020000000199', '020000000202'))
+    assert_equal %w[eth5 eth6], acts.map(&:port)
+  end
+
+  # RFC 8986 section 4.12, S04.
+  def test_to_our_end_dt2m_sid_every_frame_floods_every_port
+    acts = Forwarder.from_srv6(by_sid, 'fc00:0:1:e003::', frame('020000000103', '020000000202'))
+    assert_equal %w[eth5 eth6], acts.map(&:port), 'BUM is flooded, even for a known MAC'
+  end
+
+  def test_from_srv6_nothing_is_learned_and_nothing_goes_back
+    acts = Forwarder.from_srv6(by_sid, 'fc00:0:1:e002::', frame('020000000202', '020000000303'))
+    assert_equal [Drop.new(:split_horizon)], acts
+    assert_empty Forwarder.from_srv6(by_sid, 'fc00:0:1:e003::', frame('ffffffffffff', '020000000303')).grep(Learn)
+  end
+
+  def test_a_sid_we_did_not_give_or_a_cut_frame_is_dropped
+    assert_equal [Drop.new(:unknown_sid)], Forwarder.from_srv6(by_sid, 'fc00:0:1:e009::', frame('ffffffffffff', '020000000202'))
+    assert_equal [Drop.new(:not_a_frame)], Forwarder.from_srv6(by_sid, 'fc00:0:1:e003::', 'ab'.b)
+  end
 end

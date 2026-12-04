@@ -49,7 +49,8 @@ module VXLAN
 
       # Runs until a signal; answers the exit status. +edges+ is the seam
       # a test uses to run without root: ->(config) { [ports, tunnel] },
-      # or [ports, tunnel, core, transport] for the MPLS edge. +lower+ says
+      # or [ports, tunnel, core, transport] for the MPLS edge, or
+      # [ports, tunnel, core, transport, srv6] for the SRv6 edge too. +lower+ says
       # which device is below which: /sys/class/net for the kernel's
       # edges, nothing for a test's, unless the test gives one.
       def start(argv, env = ENV, edges: nil, lower: nil)
@@ -68,9 +69,9 @@ module VXLAN
         # Everything that can be checked before a thread starts is.
         path = Api.check_path(opts[:socket] || config.socket || Client.default_socket(env))
         logger = Logging.to_io(opts[:log] || '-', level: opts[:debug] ? :debug : :info)
-        ports, tunnel, core, transport = edges ? edges.call(config) : linux_edges(config)
+        ports, tunnel, core, transport, srv6 = edges ? edges.call(config) : linux_edges(config)
         vtepd = Vtepd.new(config, ports: ports, tunnel: tunnel, core: core, transport: transport, logger: logger,
-                          lower: lower).start
+                          lower: lower, srv6: srv6).start
         api = Api.new(vtepd, path: path, logger: logger, config_path: opts[:file]).start
         logger.call(:info, "vtep4rd answers on #{path}")
         wait_for_signals { reload(vtepd, opts[:file], logger) }
@@ -86,12 +87,14 @@ module VXLAN
 
       private
 
-      # The ports and the tunnel, and with a core: list the MPLS edge.
+      # The ports and the tunnel; with a core: list the MPLS edge, and with
+      # an srv6: block the SRv6 edge. Either has the Transport, which reads
+      # the kernel's routes.
       def linux_edges(config)
-        edges = [Vtep::Ports.linux(config.ports), Vtep::UdpTunnel.new(config.local)]
-        return edges if config.core.empty?
-
-        edges + [Vtep::Ports.linux_mpls(config.core), Vtep::Transport.new]
+        core = Vtep::Ports.linux_mpls(config.core) unless config.core.empty?
+        srv6 = Vtep::Srv6Socket.new(config.srv6_source) if config.srv6_source
+        transport = Vtep::Transport.new if core || srv6
+        [Vtep::Ports.linux(config.ports), Vtep::UdpTunnel.new(config.local), core, transport, srv6]
       end
 
       # Until INT or TERM. HUP runs the block, as config.reload does. A

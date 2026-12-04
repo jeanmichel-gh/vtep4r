@@ -57,6 +57,20 @@ module VXLAN
         end
       end
 
+      # The kernel's route to a remote PE's SID, for an SRv6 bridge domain
+      # (bgp4r docs/design/evpn-srv6.md, decision 3). vtep4rd does not
+      # need it to send, since the kernel routes each packet, but a person
+      # sees here what bgp4rd's resolvability check sees.
+      SidRoute = Struct.new(:pe, :sid, :prefix, :gateway, :dev, :error) do
+        def ok?
+          error.nil?
+        end
+
+        def to_h
+          { pe: pe, sid: sid, prefix: prefix, gateway: gateway, dev: dev, error: error }
+        end
+      end
+
       def initialize(bin: 'ip', runner: nil)
         @bin = bin
         @runner = runner || method(:popen)
@@ -79,6 +93,30 @@ module VXLAN
         link(Hop.new(pe, labels, gateway, dev), gateway, dev)
       rescue JSON::ParserError, ArgumentError => e
         Hop.new(pe, nil, nil, nil, nil, nil, nil, "ip route get #{pe}: #{e.message}")
+      end
+
+      # `ip -j -6 route get fibmatch SID` answers the route that matched,
+      # its dst the prefix (measured in bgp4r, iproute2 6.19, kernel 7.0):
+      #
+      #   [{"dst":"fc00:0:2::/48","gateway":"fc00:12::2","dev":"ab",...}]
+      #
+      # A SID matched only by the default route, dst "default", does not
+      # resolve, as bgp4rd's check says (bgp4r docs/design/srv6-services.md,
+      # question 3). No route at all is "Network is unreachable".
+      def resolve_sid(pe, sid)
+        pe = pe.to_s
+        sid = sid.to_s
+        ok, out = @runner.call([@bin, '-j', '-6', 'route', 'get', 'fibmatch', sid])
+        return SidRoute.new(pe, sid, nil, nil, nil, "no route to SID #{sid}: #{out.to_s.strip}") unless ok
+
+        route = parse(out).first or return SidRoute.new(pe, sid, nil, nil, nil, "no route to SID #{sid}")
+        if route['dst'] == 'default'
+          return SidRoute.new(pe, sid, 'default', route['gateway'], route['dev'], "SID #{sid} is reached only by the default route")
+        end
+
+        SidRoute.new(pe, sid, route['dst'], route['gateway'], route['dev'], nil)
+      rescue JSON::ParserError => e
+        SidRoute.new(pe, sid, nil, nil, nil, "ip route get #{sid}: #{e.message}")
       end
 
       private

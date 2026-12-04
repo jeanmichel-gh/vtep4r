@@ -80,6 +80,8 @@ module VXLAN
         'vni.del' => ->(a, p) { a.vni_del(p) },
         'vni.labels' => ->(a, p) { a.vni_labels(p) },
         'show.labels' => ->(a, _p) { a.on { |sw, _now| a.label_rows(sw) } },
+        'vni.sids' => ->(a, p) { a.vni_sids(p) },
+        'show.sids' => ->(a, _p) { a.on { |sw, _now| a.sid_rows(sw) } },
         'show.transport' => ->(a, _p) { a.transport },
         'vni.flood.add' => ->(a, p) { a.flood(p, :add) },
         'vni.flood.del' => ->(a, p) { a.flood(p, :del) },
@@ -191,17 +193,21 @@ module VXLAN
           { version: VXLAN::VERSION, local: sw.local, mtu: sw.mtu, receive_policy: sw.policy,
             vnis: sw.bridges.map(&:vni), ports: @vtepd.port_names, uptime: (now - @started).round(1) }
             .tap { |r| r[:core] = @vtepd.core_names unless @vtepd.core_names.empty? }
+            .tap { |r| r[:srv6_source] = @vtepd.srv6_source if @vtepd.srv6_source }
         end
       end
 
       # One row per VNI, in routescope's evpn_vnis columns where they
       # apply: the flood list is head-end replication, as FRR prints it.
       #
-      # encap is vxlan or mpls. An MPLS VNI adds its labels, nil until
-      # vni.labels sets them, and each remote PE's BUM label.
+      # encap is vxlan, mpls or srv6. An MPLS VNI adds its labels, nil
+      # until vni.labels sets them, and each remote PE's BUM label; an
+      # SRv6 VNI its SIDs, nil until vni.sids sets them, and each remote
+      # PE's End.DT2M SID.
       def vni_row(sw, bd)
         row = { vni: bd.vni, type: 'L2', vtep_ip: sw.local, ports: bd.ports, mode: bd.mode,
                 remote_vteps: bd.flood, flood: 'HER', macs: bd.macs.size, ageing: bd.macs.ageing, encap: bd.encap }
+        return row.merge(sids: bd.sids, flood_sids: bd.flood.to_h { |v| [v, bd.flood_sid(v)] }) if bd.srv6?
         return row unless bd.mpls?
 
         row.merge(labels: bd.labels, flood_labels: bd.flood.to_h { |v| [v, bd.flood_label(v)] })
@@ -216,6 +222,21 @@ module VXLAN
       # One row per label we gave out.
       def label_rows(sw)
         sw.labels.sort.map { |label, (vni, kind)| { label: label, vni: vni, kind: kind } }
+      end
+
+      # One row per SID we gave out.
+      def sid_rows(sw)
+        sw.sids.sort.map { |sid, (vni, kind)| { sid: sid, vni: vni, kind: kind } }
+      end
+
+      # An SRv6 VNI's two SIDs, End.DT2U and End.DT2M, from bgp4rd.
+      def vni_sids(p)
+        unicast = p.fetch('unicast')
+        bum = p.fetch('bum')
+        on do |sw, _now|
+          bd = bridge(sw, p)
+          { vni: bd.vni, changed: sw.set_sids(bd.vni, unicast: unicast, bum: bum), sids: bd.sids }
+        end
       end
 
       # An MPLS VNI's two labels, from bgp4rd.
@@ -241,23 +262,28 @@ module VXLAN
           { ports: c[:ports].transform_values(&:dup), peers: c[:peers].transform_values(&:dup),
             drops: sw.drops.dup, findings: sw.findings.dup }
             .tap { |r| r[:core] = c[:core].transform_values(&:dup) unless c[:core].empty? }
+            .tap { |r| r[:sids] = c[:sids].transform_values(&:dup) unless c[:sids].empty? }
         end
       end
 
-      # Over MPLS, vni.flood.add takes the remote PE's BUM label.
+      # Over MPLS, vni.flood.add takes the remote PE's BUM label; over
+      # SRv6, its End.DT2M SID, whole.
       def flood(p, op)
         vtep = p.fetch('vtep').to_s
         label = p['label']
+        sid = p['sid']
         on do |sw, _now|
           bd = bridge(sw, p)
-          changed = op == :add ? bd.flood_add(vtep, label: label) : bd.flood_del(vtep)
+          changed = op == :add ? bd.flood_add(vtep, label: label, sid: sid) : bd.flood_del(vtep)
           { vni: bd.vni, vtep: vtep, changed: changed, flood: bd.flood }
             .tap { |r| r[:label] = bd.flood_label(vtep) if bd.mpls? && op == :add }
+            .tap { |r| r[:sid] = bd.flood_sid(vtep) if bd.srv6? && op == :add }
         end
       end
 
       # Over MPLS, mac.add takes the remote PE's label for the MAC, Label1
-      # of its type 2 route; over VXLAN there is none.
+      # of its type 2 route; over SRv6 its End.DT2U SID, whole; over VXLAN
+      # neither.
       def mac_add(p)
         mac = Datalink::MAC.new(p.fetch('mac'))
         vtep = p.fetch('vtep').to_s
@@ -265,6 +291,8 @@ module VXLAN
         on do |sw, _now|
           bd = bridge(sw, p)
           label = p['label']
+          sid = p['sid']
+          raise ArgumentError, "vni #{bd.vni}: a sid is for encap srv6" if sid && !bd.srv6?
           if bd.mpls?
             raise ArgumentError, "vni #{bd.vni}: a MAC over mpls needs the remote PE's label" if label.nil?
 
@@ -272,9 +300,15 @@ module VXLAN
           elsif label
             raise ArgumentError, "vni #{bd.vni}: a label is for encap mpls"
           end
-          loc = Vtep::Location.vtep(vtep, label)
+          if bd.srv6?
+            raise ArgumentError, "vni #{bd.vni}: a MAC over srv6 needs the remote PE's sid" if sid.nil?
+
+            sid = Vtep::BridgeDomain.sid(sid)
+          end
+          loc = Vtep::Location.vtep(vtep, label, sid: sid)
           bd.macs.add(mac, loc, seq: seq)
           { vni: bd.vni, mac: mac.to_s, vtep: loc.name, seq: seq }.tap { |r| r[:label] = label if label }
+                                                                   .tap { |r| r[:sid] = sid if sid }
         end
       end
 
@@ -304,6 +338,7 @@ module VXLAN
         bd = @vtepd.add_vni(**v)
         { vni: bd.vni, ports: bd.ports, mode: bd.mode, flood: bd.flood }
           .tap { |r| r.merge!(encap: bd.encap, labels: bd.labels) if bd.mpls? }
+          .tap { |r| r.merge!(encap: bd.encap, sids: bd.sids) if bd.srv6? }
       rescue Config::Error => e
         raise ArgumentError, e.message
       end

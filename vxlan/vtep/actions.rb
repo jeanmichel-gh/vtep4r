@@ -24,14 +24,15 @@ module VXLAN
   module Vtep
     # Where a MAC is: on a host port, or behind a remote VTEP. Over MPLS
     # a remote MAC also has the label its PE gave (RFC 7432 section 9.2.1,
-    # Label1 of its type 2 route).
-    Location = Struct.new(:kind, :name, :label) do
+    # Label1 of its type 2 route); over SRv6 the SID its PE gave, End.DT2U
+    # from the L2 Service TLV of that route (RFC 9252 section 6.2).
+    Location = Struct.new(:kind, :name, :label, :sid) do
       def self.port(name)
         new(:port, name)
       end
 
-      def self.vtep(address, label = nil)
-        new(:vtep, address, label)
+      def self.vtep(address, label = nil, sid: nil)
+        new(:vtep, address, label, sid)
       end
 
       def port?
@@ -43,6 +44,8 @@ module VXLAN
       end
 
       def to_s
+        return "#{kind} #{name} sid #{sid}" if sid
+
         label ? "#{kind} #{name} label #{label}" : "#{kind} #{name}"
       end
     end
@@ -55,12 +58,16 @@ module VXLAN
     #   Push     an Mpls::Packet (the remote PE's label, the control word
     #            and the frame) to a PE, for the MPLS edge to put its
     #            transport labels on
+    #   EncapsL2 a frame to a remote PE's SID, for the SRv6 edge to put an
+    #            IPv6 header on (RFC 8986 section 5.3, H.Encaps.L2,
+    #            with one segment and so no SRH)
     #   Learn    a MAC seen at a location, in a VNI
     #   Note     a finding the receiver ignores, by name
     #   Drop     why a frame or packet went nowhere
     Deliver = Struct.new(:port, :octets)
     Tunnel = Struct.new(:vtep, :packet, :source_port)
     Push = Struct.new(:vtep, :label, :packet)
+    EncapsL2 = Struct.new(:vtep, :sid, :octets)
     Learn = Struct.new(:vni, :mac, :location)
     Note = Struct.new(:finding)
     Drop = Struct.new(:reason)

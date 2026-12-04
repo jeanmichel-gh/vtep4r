@@ -131,4 +131,55 @@ class Bridge_domain_Test < Test::Unit::TestCase
     bd = VXLAN::Vtep::BridgeDomain.new(vni: 1, ports: [])
     assert_raise(ArgumentError) { bd.flood_add('10.255.0.12', label: 26_001) }
   end
+
+  # EVPN over SRv6 (bgp4r docs/design/evpn-srv6.md).
+
+  def srv6(**kw)
+    BridgeDomain.new(vni: 300, ports: %w[eth4], mode: :evpn, encap: :srv6, **kw)
+  end
+
+  def test_srv6_needs_evpn_mode
+    assert_raise_message(/encap srv6 needs mode evpn/) { BridgeDomain.new(vni: 300, ports: [], encap: :srv6) }
+    assert srv6.srv6?
+    refute srv6.mpls?
+  end
+
+  def test_sids_are_for_srv6_only
+    assert_raise_message(/sids are for encap srv6/) do
+      BridgeDomain.new(vni: 1, ports: [], mode: :evpn, encap: :mpls, sids: { unicast: 'fc00::1', bum: 'fc00::2' })
+    end
+    assert_raise_message(/sids are for encap srv6/) { BridgeDomain.new(vni: 1, ports: []).set_sids(unicast: 'fc00::1', bum: 'fc00::2') }
+    assert_raise_message(/labels are for encap mpls/) { srv6(labels: { unicast: 25_000, bum: 25_001 }) }
+  end
+
+  # A SID is kept in its canonical text, so two spellings are one SID.
+  def test_sids_are_ipv6_addresses_in_canonical_text
+    b = srv6(sids: { unicast: 'FC00:0:1:E002:0:0:0:0', bum: 'fc00:0:1:e003::' })
+    assert_equal({ unicast: 'fc00:0:1:e002::', bum: 'fc00:0:1:e003::' }, b.sids)
+    refute b.set_sids(unicast: 'fc00:0:1:e002::', bum: 'fc00:0:1:e003:0::'), 'the same SIDs are no change'
+    assert b.set_sids(unicast: 'fc00:0:1:e004::', bum: 'fc00:0:1:e003::')
+    assert_raise_message(/is not an IPv6 address/) { b.set_sids(unicast: '10.0.0.1', bum: 'fc00::2') }
+    assert_raise_message(/is not an IPv6 address/) { b.set_sids(unicast: 'fc00::/48', bum: 'fc00::2') }
+    assert_raise_message(/is not an IPv6 address/) { b.set_sids(unicast: 'nonsense', bum: 'fc00::2') }
+    assert_raise_message(/both fc00::1/) { b.set_sids(unicast: 'fc00::1', bum: 'fc00:0::1') }
+  end
+
+  def test_an_srv6_flood_entry_carries_the_remote_bum_sid
+    b = srv6
+    assert_raise_message(/needs the remote PE's sid/) { b.flood_add('fc00:0:2::1') }
+    assert_raise_message(/a label is for encap mpls/) { b.flood_add('fc00:0:2::1', label: 26_001, sid: 'fc00:0:2:e003::') }
+    assert b.flood_add('fc00:0:2::1', sid: 'FC00:0:2:E003::')
+    assert_equal 'fc00:0:2:e003::', b.flood_sid('fc00:0:2::1')
+    refute b.flood_add('fc00:0:2::1', sid: 'fc00:0:2:e003::')
+    assert b.flood_add('fc00:0:2::1', sid: 'fc00:0:2:e005::'), 'a new SID is a change'
+    assert_equal ['fc00:0:2::1'], b.flood
+    assert b.flood_del('fc00:0:2::1')
+    assert_nil b.flood_sid('fc00:0:2::1')
+  end
+
+  def test_a_sid_is_refused_on_vxlan_and_mpls
+    assert_raise_message(/a sid is for encap srv6/) { BridgeDomain.new(vni: 1, ports: []).flood_add('10.0.0.2', sid: 'fc00::1') }
+    m = BridgeDomain.new(vni: 2, ports: [], mode: :evpn, encap: :mpls)
+    assert_raise_message(/a sid is for encap srv6/) { m.flood_add('10.0.0.2', label: 26_001, sid: 'fc00::1') }
+  end
 end

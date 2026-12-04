@@ -42,7 +42,11 @@ module VXLAN
           vtep4r-cli vni.labels vni=200 unicast=25000 bum=25001   an MPLS VNI's labels
           vtep4r-cli mac.add vni=200 mac=02:00:00:00:02:02 vtep=10.255.0.12 label=26000
           vtep4r-cli show.labels                   the MPLS labels this vtep4rd gave out
-          vtep4r-cli show.transport                each remote PE's labels, gateway and device
+          vtep4r-cli vni.sids vni=300 unicast=fc00:0:1:e002:: bum=fc00:0:1:e003::   an SRv6 VNI's SIDs
+          vtep4r-cli mac.add vni=300 mac=02:00:00:00:03:02 vtep=fc00:0:2::1 sid=fc00:0:2:e002::
+          vtep4r-cli show.sids                     the SRv6 SIDs this vtep4rd gave out
+          vtep4r-cli show.transport                each remote PE's labels, gateway and device,
+                                                   and the route to each remote SID
           vtep4r-cli config.reload                 the file again, as SIGHUP
           vtep4r-cli events.subscribe kinds=mac    a stream, one line per event
 
