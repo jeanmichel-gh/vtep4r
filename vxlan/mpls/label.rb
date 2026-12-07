@@ -20,6 +20,8 @@
 # along with VTEP4R.  If not, see <http://www.gnu.org/licenses/>.
 #++
 
+require 'vxlan/capture/field'
+
 module VXLAN
   module Mpls
     # One MPLS label stack entry, RFC 3032 section 2.1, Figure 1:
@@ -98,6 +100,23 @@ module VXLAN
       # tcpdump's form: "(label 25001, tc 0, [S], ttl 64)".
       def to_s
         format('(label %d, tc %d, %sttl %d)', @label, @tc, bottom? ? '[S], ' : '', @ttl)
+      end
+
+      # The reserved labels a capture names, RFC 3032 section 2.1.
+      RESERVED = { 0 => 'IPv4 explicit null', 1 => 'router alert', 2 => 'IPv6 explicit null',
+                   3 => 'implicit null' }.freeze
+
+      # The entry's fields for a capture, placed at +offset+: four bit
+      # fields over the same four octets (routescope
+      # docs/design/vtep-capture.md).
+      def to_capture(offset = 0)
+        name = RESERVED[@label]
+        Capture.field('label stack entry', offset, SIZE, to_shex, to_s.delete_prefix('(').delete_suffix(')'),
+                      children: [Capture.field('label', offset, SIZE, @label, name ? "#{@label} (#{name})" : @label.to_s,
+                                               mask: 0xfffff000),
+                                 Capture.field('TC', offset, SIZE, @tc, @tc.to_s, mask: 0xe00),
+                                 Capture.field('S', offset, SIZE, @s, bottom? ? '1, the bottom of the stack' : '0', mask: 0x100),
+                                 Capture.field('TTL', offset, SIZE, @ttl, @ttl.to_s, mask: 0xff)])
       end
 
       def ==(other)

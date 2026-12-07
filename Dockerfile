@@ -25,6 +25,11 @@
 #   docker run --rm --cap-add NET_RAW -v $PWD/vtep4rd.yml:/etc/vtep4r/vtep4rd.yml vtep4r
 #   docker run --rm --entrypoint vtep4r-sim -v $PWD/sim.yml:/etc/vtep4r/sim.yml vtep4r -f /etc/vtep4r/sim.yml
 #
+# The capture helper, vtep4r-capture, is the capture target:
+#
+#   docker build --target capture -t vtep4r-capture:latest --build-context datalink-socket=../datalink-socket .
+#   docker run --rm --network container:NODE vtep4r-capture capture -i eth1
+#
 # datalink-socket is a sibling checkout, handed in as a named build
 # context, since the gem is not published: as isis4r's image.
 
@@ -53,6 +58,16 @@ FROM base AS test
 RUN gem install --no-document test-unit
 COPY test/ test/
 RUN ruby test/run_unit.rb && ruby --enable-frozen-string-literal test/run_unit.rb
+
+# ---- capture
+# routescope's packet pane runs it as IMAGE capture -i IFACE, in the
+# router's network namespace (routescope docs/design/vtep-capture.md).
+# Before runtime, so a build with no --target still ends at vtep4rd.
+FROM base AS capture
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends tcpdump \
+ && rm -rf /var/lib/apt/lists/*
+ENTRYPOINT ["vtep4r"]
+CMD ["capture", "-i", "eth0"]
 
 # ---- runtime
 # The ports need CAP_NET_RAW, granted at run time. iproute2 and tcpdump

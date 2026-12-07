@@ -20,6 +20,8 @@
 # along with VTEP4R.  If not, see <http://www.gnu.org/licenses/>.
 #++
 
+require 'vxlan/capture/field'
+
 module VXLAN
   module Mpls
     # The control word after the bottom label, RFC 4385 section 3, in its
@@ -77,6 +79,18 @@ module VXLAN
 
       def to_s
         format('control word 0x%08x', encode.unpack1('N'))
+      end
+
+      # The control word's fields for a capture, placed at +offset+: RFC
+      # 4385 section 3's five, bit fields over the same four octets.
+      def to_capture(offset = 0)
+        word = encode.unpack1('N')
+        Capture.field('control word', offset, SIZE, word, format('0x%08x', word),
+                      children: [Capture.field('first nibble', offset, SIZE, @nibble, @nibble.to_s, mask: 0xf000_0000),
+                                 Capture.field('flags', offset, SIZE, @flags, format('0x%x', @flags), mask: 0x0f00_0000),
+                                 Capture.field('FRG', offset, SIZE, @frg, @frg.to_s, mask: 0x00c0_0000),
+                                 Capture.field('length', offset, SIZE, @length, @length.to_s, mask: 0x003f_0000),
+                                 Capture.field('sequence number', offset, SIZE, @sequence, @sequence.to_s, mask: 0xffff)])
       end
 
       def ==(other)
