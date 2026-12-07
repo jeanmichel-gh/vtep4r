@@ -403,7 +403,9 @@ routescope's.
      `oversize_inner` is still out of the catalog: what a receiver does
      with it depends on its MTU, and the RFC sets no expectation for a
      receiver to assert. It waits for a reason to want it.
-7. `vtep4r capture`, which dissects VXLAN with the inner frame.
+7. `vtep4r capture`, which dissects VXLAN with the inner frame. Specified
+   in routescope `docs/design/vtep-capture.md` (approved 2026-12-07),
+   for MPLS and SRv6 too, and built (`docs/capture.md`).
 
 ## Open questions
 

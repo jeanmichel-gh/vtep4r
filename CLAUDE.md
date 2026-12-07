@@ -44,7 +44,8 @@ Built so far: the entry point, `version.rb`, `header.rb`, `packet.rb`,
 `logging.rb`, `daemon/` (`config.rb`,
 `vtepd.rb`, `events.rb`, `api.rb`, `client.rb`, `cli.rb`,
 `server.rb`), `sim/` (`config.rb`, `injector.rb`, `http.rb`,
-`server.rb`), `exe/vtep4rd`, `exe/vtep4r-cli` and `exe/vtep4r-sim`, the
+`server.rb`), `capture.rb` and `capture/field.rb`, `exe/vtep4rd`,
+`exe/vtep4r-cli`, `exe/vtep4r-sim` and `exe/vtep4r`, the
 unit tier, eight functional tests, the lab tier (`test/lab/`: `lab_net.rb`,
 `kernel_test.rb`, `vlan_test.rb`, `fault_matrix.rb`, `fault_matrix_test.rb`,
 `mpls_test.rb` and `srv6_test.rb`), the
@@ -67,11 +68,13 @@ vxlan/gen.rb, gen/       traffic generation: a spec in, frames out
 vxlan/vtep/              the VTEP: bridge domain, MAC table, forwarder
 vxlan/daemon/            vtep4rd: config, socket server, method table
 vxlan/sim/               vtep4r-sim: the injector and its HTTP API
-vxlan/capture/           dissecting a capture
+vxlan/capture.rb         vtep4r capture: tcpdump's packets as JSON lines (docs/capture.md)
+vxlan/capture/field.rb   a capture's fields, and the inner frame by datalink-socket
 exe/                     vtep4rd, vtep4r-sim, vtep4r-cli, vtep4r
 test/unit/               one file per source file, no privileges
 test/functional/         whole programs in one process, in-memory edges
 test/lab/                against the kernel's VXLAN and FRR
+test/support/            what several tests share: capture_check.rb
 test/fixtures/           captures: kernel-vxlan.pcap, the kernel's VXLAN on Linux 7.0
 specs/                   the RFCs, as text, to cite from
 docs/                    one guide per feature; docs/design/ for specs
@@ -350,7 +353,7 @@ The phases are in `docs/design/vtep4r.md`, "Work".
 | 5b. `vtep4r-sim` | Done, #9 |
 | 6a. The image and the lab tier | Done, #10 |
 | 6b. The fault matrix | Done, #11 |
-| 7. `vtep4r capture` | Not started |
+| 7. `vtep4r capture`, specified in routescope `docs/design/vtep-capture.md` (approved 2026-12-07) | Done, this pull request, on datalink-socket #13 (`docs/capture.md`) |
 
 **EVPN with bgp4rd** is bgp4r's `docs/design/evpn.md` (approved
 2026-11-25). Its pull request 0 is here: a MAC heard on a port moves

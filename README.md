@@ -52,6 +52,17 @@ post /api/generate '{"to":"10.255.0.12","spec":{"vni":100,"macs":1000},"per_seco
 post /api/stop '{}'
 ```
 
+## vtep4r capture
+
+What a VTEP puts on the core, VXLAN, MPLS or SRv6, dissected to the
+frame inside, one JSON line per packet, for routescope's packet pane
+(`docs/capture.md`). Its image is the `Dockerfile`'s `capture` target.
+
+```sh
+vtep4r capture -i eth1                  # live
+vtep4r capture -r core.pcap             # a file, - for stdin
+```
+
 ## The library
 
 The header and the packet:

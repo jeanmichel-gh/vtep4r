@@ -1,0 +1,61 @@
+#!/usr/bin/env ruby
+#--
+# Copyright 2026 Jean-Michel Esnault.
+# All rights reserved.
+# See LICENSE.txt for permissions.
+#
+#
+# This file is part of VTEP4R.
+#
+# VTEP4R is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# VTEP4R is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with VTEP4R.  If not, see <http://www.gnu.org/licenses/>.
+#++
+
+# The umbrella: vtep4r capture, vtep4r sim, vtep4r version.
+#
+#   vtep4r capture [-i IFACE] [-r FILE] [-f FILTER] [-c N]   what a VTEP puts on the core, as JSON lines
+#   vtep4r sim -f sim.yml                                    vtep4r-sim, the injector
+#   vtep4r version
+#
+# routescope runs the capture image as IMAGE capture -i IFACE, with this
+# program as its entrypoint (routescope docs/design/vtep-capture.md).
+
+root = File.expand_path('..', __dir__)
+$LOAD_PATH.unshift(root) unless $LOAD_PATH.include?(root)
+$LOAD_PATH.unshift(ENV['DATALINK_LIB']) if ENV['DATALINK_LIB']
+$stdout.sync = true
+
+USAGE = <<~TEXT
+  usage: vtep4r COMMAND [ARGS]
+    capture   what a VTEP puts on the core, dissected, one JSON line each
+    sim       the injector, as vtep4r-sim
+    version   this vtep4r's version
+TEXT
+
+case ARGV.first
+when 'capture'
+  require 'vxlan/capture'
+  exit VXLAN::Capture.run(ARGV)
+when 'sim'
+  require 'vxlan/sim/server'
+  exit VXLAN::Sim::Server.new.start(ARGV.drop(1))
+when 'version', '--version'
+  require 'vxlan/version'
+  puts "vtep4r #{VXLAN::VERSION}"
+when nil, 'help', '-h', '--help'
+  puts USAGE
+else
+  warn "vtep4r: unknown command #{ARGV.first}"
+  warn USAGE
+  exit 2
+end
