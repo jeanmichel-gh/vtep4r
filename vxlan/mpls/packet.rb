@@ -135,6 +135,51 @@ module VXLAN
         parts.join(': ')
       end
 
+      # The packet's fields for a capture, placed at +offset+, where the
+      # label stack starts (routescope docs/design/vtep-capture.md): the
+      # stack, the control word, then the inner frame as datalink-socket
+      # reads it, with Validation's findings as its errors.
+      #
+      # Nothing on the wire says a packet is EVPN's. After the bottom
+      # label, a first nibble of 4 or 6 is an IP packet: "PW packets ...
+      # MUST NOT start with the value 4 (IPv4) or the value 6 (IPv6)"
+      # (RFC 4385 section 2). That is an SR or L3VPN packet on the same
+      # link, shown as its labels and octets, with no error.
+      #
+      #   { fields: [...], summary:, errors: [] }
+      def to_capture(offset = 0)
+        at = offset
+        stack = @labels.map { |l| l.to_capture(at).tap { at += Label::SIZE } }
+        fields = [Capture.field('MPLS', offset, at - offset, nil, @labels.map(&:label).join(', '), children: stack)]
+        summary = "MPLS #{@labels.map(&:to_s).join(' ')}"
+        rest = encode.byteslice((at - offset)..)
+        if bottom? && !rest.empty? && [4, 6].include?(rest.getbyte(0) >> 4)
+          fields << Capture.field("IPv#{rest.getbyte(0) >> 4} packet", at, rest.bytesize, Capture.hex(rest))
+          return { fields: fields, summary: "#{summary}: IP inside", errors: [] }
+        end
+
+        require 'vxlan/mpls/validation'
+        findings = Validation.check(self)
+        errs = findings.map(&:to_s)
+        if @control_word
+          fields << @control_word.to_capture(at)
+          summary = "#{summary}: #{@control_word}"
+          at += ControlWord::SIZE
+        end
+        if @inner && !@inner.empty?
+          i = Capture.inner(@inner, at)
+          fields << i[:field]
+          summary = "#{summary}: #{i[:summary]}"
+          errs.concat(i[:errors]) unless findings.any? { |f| f.name == :short }
+          at += @inner.bytesize
+        end
+        if @tail && !@tail.empty?
+          fields << Capture.field('data', at, @tail.bytesize, Capture.hex(@tail))
+          summary = "#{summary}: #{@tail.bytesize} octets left"
+        end
+        { fields: fields, summary: summary, errors: errs }
+      end
+
       def ==(other)
         other.is_a?(Packet) && encode == other.encode
       end

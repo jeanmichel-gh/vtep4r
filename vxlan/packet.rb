@@ -95,6 +95,35 @@ module VXLAN
       f ? "#{@header}: #{f}" : "#{@header}: #{@inner.bytesize} octets"
     end
 
+    # The packet's fields for a capture, placed at +offset+, where the UDP
+    # payload starts (routescope docs/design/vtep-capture.md): the header,
+    # then the inner frame as datalink-socket reads it. Validation's
+    # findings are its errors. reserved_set is one, though RFC 7348 has
+    # the receiver ignore it: the pane shows what the kernel drops and
+    # vtep4rd passes (docs/fault-matrix.md).
+    #
+    #   { fields: [...], summary:, errors: [] }
+    def to_capture(offset = 0)
+      require 'vxlan/validation'
+      findings = Validation.check(self)
+      errs = findings.map(&:to_s)
+      if @short
+        fields = @short.empty? ? [] : [Capture.field('VXLAN', offset, @short.bytesize, Capture.hex(@short), 'short')]
+        return { fields: fields, summary: to_s, errors: errs }
+      end
+
+      fields = [@header.to_capture(offset)]
+      summary = @header.to_s
+      unless @inner.empty?
+        i = Capture.inner(@inner, offset + Header::SIZE)
+        fields << i[:field]
+        summary = "#{summary}: #{i[:summary]}"
+        # A frame shorter than an Ethernet header is a finding already.
+        errs.concat(i[:errors]) unless findings.any? { |f| f.name == :short }
+      end
+      { fields: fields, summary: summary, errors: errs }
+    end
+
     private
 
     def parse(octets)

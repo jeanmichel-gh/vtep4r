@@ -20,6 +20,8 @@
 # along with VTEP4R.  If not, see <http://www.gnu.org/licenses/>.
 #++
 
+require 'vxlan/capture/field'
+
 module VXLAN
   # The 8-octet VXLAN header, RFC 7348 section 5:
   #
@@ -93,6 +95,21 @@ module VXLAN
     # tcpdump's form for the kernel's header: "VXLAN, flags [I] (0x08), vni 100".
     def to_s
       format('VXLAN, flags [%s] (0x%02x), vni %d', i_flag? ? 'I' : '', @flags, @vni)
+    end
+
+    # The header's fields for a capture, placed at +offset+ in the frame
+    # (routescope docs/design/vtep-capture.md): the flags, with the I bit
+    # and the R bits, the first reserved field, the VNI and the second.
+    def to_capture(offset = 0)
+      r_bits = @flags & ~I_FLAG
+      flags = Capture.field('flags', offset, 1, @flags, format('0x%02x [%s]', @flags, i_flag? ? 'I' : ''),
+                            children: [Capture.field('I', offset, 1, i_flag? ? 1 : 0, i_flag? ? 'set' : 'clear', mask: I_FLAG),
+                                       Capture.field('R', offset, 1, r_bits, format('0x%02x', r_bits), mask: 0xf7)])
+      Capture.field('VXLAN', offset, SIZE, nil, to_s.delete_prefix('VXLAN, '),
+                    children: [flags,
+                               Capture.field('reserved', offset + 1, 3, @reserved1, format('0x%06x', @reserved1)),
+                               Capture.field('VNI', offset + 4, 3, @vni, @vni.to_s),
+                               Capture.field('reserved', offset + 7, 1, @reserved2, format('0x%02x', @reserved2))])
     end
 
     def ==(other)
