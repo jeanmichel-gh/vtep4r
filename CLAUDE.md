@@ -10,6 +10,15 @@ vtep4r is a pure Ruby library to build, parse and speak VXLAN
 same way bgp4r scripts BGP peers. Its runtime gems are `logger`, which
 ships with Ruby, and datalink-socket, the owner's layer 2 library.
 
+**The name.** A VTEP is a "VXLAN Tunnel End Point", RFC 7348
+section 1.1: "An entity that originates and/or terminates VXLAN
+tunnels". The V is VXLAN's, not "virtual". The repository is named
+for that role, which `vtep4rd` plays, with the `4r` of bgp4r and
+isis4r. The library's namespace is `VXLAN::`. vtep4rd now carries
+EVPN over MPLS and SRv6 as well, so the role outgrew VXLAN; RFC 8365
+section 5.1 calls it an NVE, a Network Virtualization Edge, of which a
+VTEP is one kind.
+
 Programs are built on the library, as in bgp4r:
 
 | Program | What it is |
