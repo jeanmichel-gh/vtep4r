@@ -130,4 +130,4 @@ ignore them; vtep4rd ignores them.
 The image: `docker build -t vtep4r:latest --build-context
 datalink-socket=../datalink-socket .`
 
-GPL 3 or later, for now. See LICENSE.txt.
+BSD 2-Clause. See LICENSE.txt.
