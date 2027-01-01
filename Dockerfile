@@ -2,21 +2,8 @@
 # All rights reserved.
 # See LICENSE.txt for permissions.
 #
-#
 # This file is part of VTEP4R.
-#
-# VTEP4R is free software: you can redistribute it and/or modify
-# it under the terms of the GNU General Public License as published by
-# the Free Software Foundation, either version 3 of the License, or
-# (at your option) any later version.
-#
-# VTEP4R is distributed in the hope that it will be useful,
-# but WITHOUT ANY WARRANTY; without even the implied warranty of
-# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-# GNU General Public License for more details.
-#
-# You should have received a copy of the GNU General Public License
-# along with VTEP4R.  If not, see <http://www.gnu.org/licenses/>.
+# SPDX-License-Identifier: BSD-2-Clause
 
 # vtep4r in a container: vtep4rd, vtep4r-cli and vtep4r-sim, and Ruby for
 # the one-line API clients routescope runs here.
@@ -39,11 +26,11 @@ FROM ruby:${RUBY_VERSION}-slim AS base
 LABEL org.opencontainers.image.title="vtep4r" \
       org.opencontainers.image.description="VXLAN in Ruby: a VTEP and an injector, for routing labs and protocol tests" \
       org.opencontainers.image.source="https://github.com/jeanmichel-gh/vtep4r" \
-      org.opencontainers.image.licenses="GPL-3.0-or-later"
+      org.opencontainers.image.licenses="BSD-2-Clause"
 
 WORKDIR /app
 COPY --from=datalink-socket lib/ /datalink-socket/lib/
-COPY vtep4r.rb vtep4r.gemspec LICENSE.txt COPYING ./
+COPY vtep4r.rb vtep4r.gemspec LICENSE.txt ./
 COPY vxlan/ vxlan/
 COPY exe/ exe/
 COPY docs/ docs/

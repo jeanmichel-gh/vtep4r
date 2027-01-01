@@ -8,7 +8,7 @@ Gem::Specification.new do |s|
   s.description = 'A pure Ruby library to build, parse and send VXLAN (RFC 7348), ' \
                   'valid or not, for routing labs and protocol tests.'
   s.homepage = 'https://github.com/jeanmichel-gh/vtep4r'
-  s.license = 'GPL-3.0-or-later'
+  s.license = 'BSD-2-Clause'
   s.require_paths = ['.']
   s.bindir = 'exe'
   s.executables = %w[vtep4rd vtep4r-cli vtep4r-sim]
